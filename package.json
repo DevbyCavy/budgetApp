@@ -1,0 +1,14 @@
+{
+  "name": "budget-app",
+  "private": true,
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "db:up": "docker compose up -d --wait db",
+    "db:migrate": "pnpm --filter @budget/api db:migrate",
+    "test:int": "pnpm --filter @budget/api test:int",
+    "dev": "pnpm --filter @budget/api dev",
+    "mobile": "pnpm --filter @budget/mobile start"
+  }
+}

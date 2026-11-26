@@ -1,0 +1,100 @@
+import { z } from "zod";
+import { CURRENCIES } from "./money";
+
+// Shared between the app and the API. Amounts are positive decimal strings with
+// up to 2 places and fit NUMERIC(14,2).
+export const amountSchema = z
+  .string()
+  .regex(/^\d{1,12}(\.\d{1,2})?$/, "Amount must be a positive number with up to 2 decimals")
+  .refine((v) => Number(v) > 0, "Amount must be greater than zero");
+
+export const currencySchema = z.enum(CURRENCIES);
+export const isoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
+
+export const sourceTypeSchema = z.enum(["salary", "incentive", "side_deal", "other"]);
+export const goalStatusSchema = z.enum(["active", "paused", "achieved"]);
+
+export const profileSchema = z.object({
+  name: z.string().min(1).max(100),
+  baseCurrency: currencySchema,
+  timezone: z
+    .string()
+    .refine((tz) => {
+      try {
+        new Intl.DateTimeFormat("en-US", { timeZone: tz });
+        return true;
+      } catch {
+        return false;
+      }
+    }, "Unknown timezone")
+    .optional(),
+  phoneE164: z.string().regex(/^\+[1-9]\d{6,14}$/, "Use international format, e.g. +263771234567").nullable().optional(),
+});
+
+export const dateRangeSchema = z.object({
+  from: isoDateSchema.optional(),
+  to: isoDateSchema.optional(),
+});
+
+export const createCategorySchema = z.object({
+  name: z.string().min(1).max(100),
+  monthlyLimit: amountSchema.nullable().optional(),
+  currency: currencySchema,
+});
+
+export const createIncomeSchema = z.object({
+  walletId: z.string().uuid(),
+  amount: amountSchema,
+  sourceType: sourceTypeSchema,
+  receivedOn: isoDateSchema,
+  note: z.string().max(500).optional(),
+});
+
+export const createExpenseSchema = z.object({
+  walletId: z.string().uuid(),
+  amount: amountSchema,
+  categoryId: z.string().uuid(),
+  spentOn: isoDateSchema,
+  note: z.string().max(500).optional(),
+});
+
+export const createGoalSchema = z.object({
+  name: z.string().min(1).max(100),
+  price: amountSchema,
+  currency: currencySchema,
+  priorityWeight: z.number().int().min(1).max(100),
+  targetDate: isoDateSchema.nullable().optional(),
+});
+
+export const updateGoalSchema = z
+  .object({
+    priorityWeight: z.number().int().min(1).max(100),
+    targetDate: isoDateSchema.nullable(),
+    status: goalStatusSchema,
+  })
+  .partial();
+
+export const createWithdrawalSchema = z.object({
+  amount: amountSchema,
+  reason: z.string().min(1).max(500),
+  withdrawnOn: isoDateSchema,
+});
+
+export const emergencyFundSchema = z.object({
+  currency: currencySchema,
+  targetAmount: amountSchema,
+});
+
+export const allocationRulesSchema = z.object({
+  essentialsAmount: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/),
+  goalsSharePct: z.number().int().min(0).max(100),
+});
+
+export type Profile = z.infer<typeof profileSchema>;
+export type CreateCategory = z.infer<typeof createCategorySchema>;
+export type CreateIncome = z.infer<typeof createIncomeSchema>;
+export type CreateExpense = z.infer<typeof createExpenseSchema>;
+export type CreateGoal = z.infer<typeof createGoalSchema>;
+export type UpdateGoal = z.infer<typeof updateGoalSchema>;
+export type CreateWithdrawal = z.infer<typeof createWithdrawalSchema>;
+export type AllocationRules = z.infer<typeof allocationRulesSchema>;

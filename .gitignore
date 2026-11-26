@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+
+# Secrets: keep only the checked-in examples
+.env
+.env.*
+!.env.example
+
+# Local Claude Code settings
+.claude/settings.local.json

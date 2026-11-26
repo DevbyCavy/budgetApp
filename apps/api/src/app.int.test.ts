@@ -1,0 +1,192 @@
+// Runs against the Docker database: `pnpm db:up && pnpm test:int`.
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import request from "supertest";
+import { eq, like } from "drizzle-orm";
+import { createApp } from "./app";
+import { createDb } from "./db/client";
+import { messageOutbox, users } from "./db/schema";
+
+const { db, pool } = createDb();
+const app = createApp({ db, devAuth: true });
+const RUN = `test-${randomUUID()}`;
+
+function as(sub: string) {
+  const h = { "x-dev-user": `${RUN}-${sub}` };
+  return {
+    get: (url: string) => request(app).get(`/api/v1${url}`).set(h),
+    put: (url: string, body: object) => request(app).put(`/api/v1${url}`).set(h).send(body),
+    post: (url: string, body: object) => request(app).post(`/api/v1${url}`).set(h).send(body),
+    patch: (url: string, body: object) => request(app).patch(`/api/v1${url}`).set(h).send(body),
+  };
+}
+
+afterAll(async () => {
+  await db.delete(users).where(like(users.cognitoSub, `${RUN}-%`));
+  await pool.end();
+});
+
+describe("auth and profile", () => {
+  it("rejects requests without a user", async () => {
+    const res = await request(app).get("/api/v1/dashboard");
+    expect(res.status).toBe(401);
+  });
+
+  it("asks for a profile before anything else", async () => {
+    const res = await as("noprofile").get("/goals");
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe("profile_required");
+  });
+
+  it("validates the profile", async () => {
+    const res = await as("bad").put("/me", { name: "", baseCurrency: "EUR", timezone: "Mars/Olympus" });
+    expect(res.status).toBe(400);
+    expect(res.body.issues.map((i: { path: string[] }) => i.path[0]).sort()).toEqual(["baseCurrency", "name", "timezone"]);
+  });
+
+  it("creates a profile with one wallet per currency, and updates it idempotently", async () => {
+    const first = await as("profile").put("/me", { name: "Cavy", baseCurrency: "USD" });
+    expect(first.status).toBe(200);
+    expect(first.body.wallets.map((w: { currency: string }) => w.currency).sort()).toEqual(["USD", "ZiG"]);
+    const second = await as("profile").put("/me", { name: "Calvin", baseCurrency: "USD" });
+    expect(second.body.name).toBe("Calvin");
+    expect(second.body.wallets).toHaveLength(2);
+  });
+});
+
+describe("income allocation end to end", () => {
+  const me = as("flow");
+  let usd: string;
+  let zig: string;
+  let laptop: string;
+  let phone: string;
+
+  beforeAll(async () => {
+    const profile = await me.put("/me", { name: "Flow", baseCurrency: "USD" });
+    usd = profile.body.wallets.find((w: { currency: string }) => w.currency === "USD").id;
+    zig = profile.body.wallets.find((w: { currency: string }) => w.currency === "ZiG").id;
+    await me.put("/allocation-rules", { essentialsAmount: "300", goalsSharePct: 50 });
+    await me.put("/emergency-fund", { currency: "USD", targetAmount: "500" });
+    laptop = (await me.post("/goals", { name: "Laptop", price: "1000", currency: "USD", priorityWeight: 3 })).body.id;
+    phone = (await me.post("/goals", { name: "Phone", price: "150", currency: "USD", priorityWeight: 1 })).body.id;
+    await db.update(users).set({ whatsappOptInAt: new Date(), phoneE164: "+263771234567" }).where(eq(users.cognitoSub, `${RUN}-flow`));
+  });
+
+  it("first income: essentials, fills the emergency fund, splits half across goals", async () => {
+    const res = await me.post("/income", { walletId: usd, amount: "1000", sourceType: "salary", receivedOn: "2026-10-05" });
+    expect(res.status).toBe(201);
+    const a = res.body.allocation;
+    expect(a.essentials).toBe("300.00");
+    expect(a.emergencyFund).toBe("500.00");
+    expect(a.goals).toEqual([
+      { goalId: laptop, goalName: "Laptop", amount: "75.00", boosted: false },
+      { goalId: phone, goalName: "Phone", amount: "25.00", boosted: false },
+    ]);
+    expect(a.free).toBe("100.00");
+    expect(res.body.walletBalance).toBe("400.00");
+    expect(res.body.events.emergencyFundFilled).toBe(true);
+
+    const fund = await me.get("/emergency-fund");
+    expect(fund.body).toEqual([{ currency: "USD", targetAmount: "500.00", saved: "500.00", progressPct: 100 }]);
+  });
+
+  it("second income in the same month skips essentials already reserved", async () => {
+    const res = await me.post("/income", { walletId: usd, amount: "400", sourceType: "side_deal", receivedOn: "2026-10-20" });
+    const a = res.body.allocation;
+    expect(a.essentials).toBe("0.00");
+    expect(a.emergencyFund).toBe("0.00");
+    expect(a.goals.map((g: { amount: string }) => g.amount)).toEqual(["150.00", "50.00"]);
+    expect(a.free).toBe("200.00");
+    expect(res.body.walletBalance).toBe("600.00");
+  });
+
+  it("income in the non-base currency skips essentials and has no USD goals to fund", async () => {
+    const res = await me.post("/income", { walletId: zig, amount: "250", sourceType: "other", receivedOn: "2026-10-21" });
+    expect(res.body.allocation).toMatchObject({ currency: "ZiG", essentials: "0.00", emergencyFund: "0.00", goals: [], free: "250.00" });
+  });
+
+  it("an emergency withdrawal moves money to the wallet and blocks overdrawing", async () => {
+    const tooMuch = await me.post(`/goals/${phone}/withdrawals`, { amount: "500", reason: "Rent", withdrawnOn: "2026-10-22" });
+    expect(tooMuch.status).toBe(400);
+    expect(tooMuch.body.error).toBe("insufficient_savings");
+
+    const res = await me.post(`/goals/${phone}/withdrawals`, { amount: "60", reason: "Doctor", withdrawnOn: "2026-10-22" });
+    expect(res.status).toBe(201);
+    expect(res.body.goal.saved).toBe("15.00");
+    expect(res.body.walletBalance).toBe("660.00");
+  });
+
+  it("the next income repays the withdrawal before funding goals", async () => {
+    const res = await me.post("/income", { walletId: usd, amount: "400", sourceType: "salary", receivedOn: "2026-11-01" });
+    const a = res.body.allocation;
+    expect(a.essentials).toBe("300.00"); // new month
+    expect(a.repayments).toEqual([expect.objectContaining({ goalId: phone, amount: "60.00", fullyRepaid: true })]);
+    // 40 left → 20 to goals: phone needs 75 more, gets its weighted 5; laptop 15.
+    expect(a.goals.map((g: { amount: string }) => g.amount)).toEqual(["15.00", "5.00"]);
+
+    const goals = await me.get("/goals");
+    const p = goals.body.find((g: { id: string }) => g.id === phone);
+    expect(p.saved).toBe("80.00");
+  });
+
+  it("marks a goal achieved when fully funded", async () => {
+    const res = await me.post("/income", { walletId: usd, amount: "1000", sourceType: "incentive", receivedOn: "2026-11-02" });
+    expect(res.body.events.goalsAchieved).toEqual([phone]);
+    const goals = await me.get("/goals");
+    expect(goals.body.find((g: { id: string }) => g.id === phone)).toMatchObject({ status: "achieved", saved: "150.00", progressPct: 100 });
+  });
+
+  it("queues WhatsApp messages for an opted-in user", async () => {
+    const [user] = await db.select().from(users).where(eq(users.cognitoSub, `${RUN}-flow`));
+    const rows = await db.select().from(messageOutbox).where(eq(messageOutbox.userId, user!.id));
+    const templates = rows.map((r) => r.templateName);
+    expect(templates).toContain("emergency_fund_full");
+    expect(templates).toContain("goal_achieved");
+    expect(rows.every((r) => r.status === "pending")).toBe(true);
+  });
+
+  it("updates a goal and rejects someone else's", async () => {
+    const res = await me.patch(`/goals/${laptop}`, { priorityWeight: 5, targetDate: "2027-06-30" });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ priorityWeight: 5, targetDate: "2027-06-30", estimatedDate: null });
+    expect((await as("intruder-profile").put("/me", { name: "X", baseCurrency: "USD" })).status).toBe(200);
+    expect((await as("intruder-profile").patch(`/goals/${laptop}`, { priorityWeight: 1 })).status).toBe(404);
+    expect((await me.patch("/goals/not-a-uuid", { priorityWeight: 1 })).status).toBe(404);
+  });
+
+  it("won't let another user log income into this wallet", async () => {
+    const res = await as("intruder-profile").post("/income", { walletId: usd, amount: "1", sourceType: "other", receivedOn: "2026-11-02" });
+    expect(res.status).toBe(404);
+  });
+
+  it("logs expenses against a category in the same currency", async () => {
+    const food = (await me.post("/categories", { name: "Food", monthlyLimit: "200", currency: "USD" })).body.id;
+    const before = (await me.get("/me")).body.wallets.find((w: { id: string }) => w.id === usd).balance;
+
+    const res = await me.post("/expenses", { walletId: usd, amount: "45.50", categoryId: food, spentOn: "2026-11-03" });
+    expect(res.status).toBe(201);
+    expect(Number(res.body.walletBalance)).toBeCloseTo(Number(before) - 45.5, 2);
+
+    const mismatch = await me.post("/expenses", { walletId: zig, amount: "10", categoryId: food, spentOn: "2026-11-03" });
+    expect(mismatch.status).toBe(400);
+    expect(mismatch.body.error).toBe("currency_mismatch");
+
+    const list = await me.get("/expenses?from=2026-11-01&to=2026-11-30");
+    expect(list.body).toEqual([expect.objectContaining({ amount: "45.50", categoryName: "Food", currency: "USD" })]);
+  });
+
+  it("lists income with a date filter", async () => {
+    const res = await me.get("/income?from=2026-10-01&to=2026-10-31");
+    expect(res.body.map((i: { amount: string }) => i.amount)).toEqual(["250.00", "400.00", "1000.00"]);
+    expect((await me.get("/income?from=yesterday")).status).toBe(400);
+  });
+
+  it("serves the dashboard", async () => {
+    const res = await me.get("/dashboard");
+    expect(res.status).toBe(200);
+    expect(res.body.wallets).toHaveLength(2);
+    expect(res.body.goals).toHaveLength(2);
+    expect(res.body.emergencyFunds[0]).toMatchObject({ currency: "USD", saved: "500.00" });
+    expect(res.body.month).toHaveProperty("totals");
+  });
+});
