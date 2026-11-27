@@ -264,6 +264,7 @@ The iOS app is built and shipped entirely from the PC using Expo's cloud service
 **Environments:**
 
 - **Local:** Express and Postgres in Docker on the PC. This is the same code that runs inside the `api` Lambda.
+- **Local cloud (Floci):** the real CDK stacks deployed to [Floci](https://github.com/floci-io/floci), a free AWS emulator in Docker, so the AWS setup can be built and learned without a bill. It runs the same templates, Lambdas, Cognito tokens and RDS IAM login, but doesn't enforce VPC isolation or IAM permissions. See `infra/README.md`.
 - **Staging and production:** separate AWS accounts under AWS Organizations, deployed by CDK from GitHub Actions. Merging to `main` deploys to staging; a tagged release deploys to production.
 - **WhatsApp numbers:** production has its own WhatsApp number.
 
@@ -287,6 +288,8 @@ The iOS app is built and shipped entirely from the PC using Expo's cloud service
 - [ ] Business model for franchising: one-off price, subscription, or freemium?
 - [ ] AWS region: af-south-1 (Cape Town, closest, must be enabled, usually pricier) or eu-west-1? Check data-residency needs.
 - [ ] Should the essentials reserve stay before the emergency fund in the allocation order? *(Kept as written for now.)*
+- [x] Running migrations in AWS: a `migrate` Lambda inside the VPC applies them. The isolated VPC can't reach Secrets Manager without a NAT Gateway or a paid endpoint, so `pnpm infra:migrate` reads the master password from Secrets Manager on the PC and passes it in the invocation. The API itself logs in as `app_user` with IAM tokens only. *(Decided 2026-11-27.)*
+- [ ] AWS Organizations with separate staging and production accounts: not set up yet. Everything runs on Floci until the first real AWS deploy.
 - [x] Emergency fund balance: recorded in `emergency_fund_contributions`, one row per income that tops it up. *(Decided 2026-10-19.)*
 - [x] Essentials: a monthly reserve in the user's base currency, taken from that month's incomes (by `received_on`) until covered; income in other currencies skips it. Each income records what it reserved in `essentials_reserved`. *(Decided 2026-10-19.)*
 - [ ] Wallet balance means spendable money: income adds essentials + free money; goal and emergency-fund allocations are set aside, not in the balance; expenses subtract; goal withdrawals add back. Confirm.

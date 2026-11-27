@@ -1,0 +1,7 @@
+{
+  "app": "npx tsx bin/app.ts",
+  "context": {
+    "env": "local",
+    "@aws-cdk/core:defaultCrossStackReferences": "strong"
+  }
+}

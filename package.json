@@ -9,6 +9,13 @@
     "db:migrate": "pnpm --filter @budget/api db:migrate",
     "test:int": "pnpm --filter @budget/api test:int",
     "dev": "pnpm --filter @budget/api dev",
-    "mobile": "pnpm --filter @budget/mobile start"
+    "mobile": "pnpm --filter @budget/mobile start",
+    "floci:up": "docker compose --profile cloud up -d --wait floci",
+    "infra:synth": "pnpm --filter @budget/infra synth",
+    "infra:bootstrap": "pnpm --filter @budget/infra bootstrap:local",
+    "infra:deploy": "pnpm --filter @budget/infra deploy:local",
+    "infra:migrate": "pnpm --filter @budget/infra migrate:local",
+    "infra:smoke": "pnpm --filter @budget/infra smoke:local",
+    "infra:destroy": "pnpm --filter @budget/infra destroy:local"
   }
 }

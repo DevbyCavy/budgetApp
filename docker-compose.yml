@@ -18,5 +18,42 @@ services:
       timeout: 3s
       retries: 15
 
+  # Floci: a local AWS emulator (https://github.com/floci-io/floci). The infra/ CDK app
+  # deploys here instead of real AWS, so nothing is billed. Start it with `pnpm floci:up`.
+  # It's under the "cloud" profile so `pnpm db:up` doesn't start it.
+  floci:
+    image: floci/floci:2.5.0
+    profiles: ["cloud"]
+    ports:
+      - "4566:4566"
+    networks:
+      default:
+        ipv4_address: 172.30.0.10
+    environment:
+      # A fixed IP rather than a name: Floci's API Gateway JWT authorizer only fetches
+      # an http:// issuer's keys from a literal private IP (see the flag below). This
+      # also makes Cognito tokens carry iss=http://172.30.0.10:4566/<pool-id>.
+      FLOCI_HOSTNAME: 172.30.0.10
+      FLOCI_SECURITY_ALLOW_PRIVATE_JWT_TARGETS: "true"
+      FLOCI_DEFAULT_REGION: eu-west-1
+      FLOCI_STORAGE_MODE: persistent
+      # Lambda and RDS run as sibling containers; put them on this compose network
+      # so a Lambda can reach the database and Floci by name.
+      FLOCI_SERVICES_LAMBDA_DOCKER_NETWORK: budgetapp_default
+      FLOCI_SERVICES_RDS_DOCKER_NETWORK: budgetapp_default
+      # Stop idle Lambda containers after 2 minutes to save memory.
+      FLOCI_SERVICES_LAMBDA_CONTAINER_IDLE_TIMEOUT_SECONDS: "120"
+    volumes:
+      - flocidata:/app/data
+      # Floci starts Lambda and RDS containers through the host's Docker.
+      - /var/run/docker.sock:/var/run/docker.sock
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
 volumes:
   pgdata:
+  flocidata:

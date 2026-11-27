@@ -11,3 +11,7 @@ coverage/
 
 # Local Claude Code settings
 .claude/settings.local.json
+
+# CDK build output and deploy outputs
+cdk.out/
+cdk-outputs*.json

@@ -1,0 +1,29 @@
+{
+  "name": "@budget/infra",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "synth": "cdk synth --quiet -c env=staging",
+    "bootstrap:local": "node scripts/with-floci.mjs cdk bootstrap aws://000000000000/eu-west-1",
+    "deploy:local": "node scripts/with-floci.mjs cdk deploy --all -c env=local --require-approval never --outputs-file cdk-outputs.local.json",
+    "destroy:local": "node scripts/with-floci.mjs cdk destroy --all -c env=local --force",
+    "migrate:local": "node scripts/with-floci.mjs tsx scripts/migrate.ts",
+    "smoke:local": "node scripts/with-floci.mjs tsx scripts/smoke.ts"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "2.276.0",
+    "constructs": "10.8.1"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-cognito-identity-provider": "3.1167.0",
+    "@aws-sdk/client-lambda": "3.1167.0",
+    "@aws-sdk/client-secrets-manager": "3.1167.0",
+    "@types/node": "22.10.2",
+    "aws-cdk": "2.1148.1",
+    "esbuild": "0.28.2",
+    "tsx": "4.19.2",
+    "typescript": "5.6.3"
+  }
+}
