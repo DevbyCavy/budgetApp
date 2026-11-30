@@ -63,6 +63,8 @@ What Floci does **not** model, so check it on the first real deploy:
   Lambda security group.
 - **IAM permissions.** Floci doesn't check them by default. A missing permission that works here
   fails on AWS with `AccessDenied`. The api role only has `rds-db:connect` for `app_user`.
+- **Throttling.** Floci accepts the API's throttle settings but doesn't report or enforce them.
+  The staging template carries them (`cdk synth`), and real API Gateway enforces them.
 - **Cost and speed.** No bill here. On AWS, RDS (`db.t4g.micro`) is the main cost, and VPC Lambdas
   have real cold starts.
 - **TLS to the database.** `dbSsl` is off locally because Floci's RDS proxy has no TLS. Staging and
@@ -87,6 +89,14 @@ Local-only settings, all in `lib/config.ts` or `docker-compose.yml`:
 4. `npx cdk bootstrap` then `npx cdk deploy "Budget-staging-*" -c env=staging` from `infra/`, with your SSO profile.
 5. Run the migrate and smoke scripts against staging. They read `cdk-outputs.<env>.json`.
 6. Set up deploys from GitHub (next section).
+7. Add per-user limits. API Gateway's throttle (`apiThrottle` in `lib/config.ts`) is one limit
+   shared by everyone, so a single signed-up user could use it all up. On real AWS, put **AWS WAF**
+   in front of the HTTP API with a rate-based rule (for example 300 requests per 5 minutes per IP).
+   It costs about US$6/month (US$5 per web ACL plus US$1 per rule, plus US$0.60 per million
+   requests). Floci doesn't emulate WAF, so this can only be tried on AWS.
+8. Check the Lambda concurrency quota (Service Quotas → Lambda → Concurrent executions). New
+   accounts can start as low as 10, far below what the throttle allows; request an increase
+   before launch.
 
 ## CI and deploying from GitHub
 

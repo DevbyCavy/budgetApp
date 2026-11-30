@@ -107,10 +107,13 @@ export class ApiStack extends Stack {
       description: "Budget app API",
       createDefaultStage: true,
     });
-    // Throttling: at most 10 requests/second on average, bursts of 20. Protects the database
+    // Throttling: one shared limit for all callers (see apiThrottle in lib/config.ts). Protects the database
     // (and the bill) from a runaway client or abuse.
     const stage = httpApi.defaultStage?.node.defaultChild as apigw.CfnStage;
-    stage.defaultRouteSettings = { throttlingRateLimit: 10, throttlingBurstLimit: 20 };
+    stage.defaultRouteSettings = {
+      throttlingRateLimit: config.apiThrottle.ratePerSecond,
+      throttlingBurstLimit: config.apiThrottle.burst,
+    };
 
     httpApi.addRoutes({
       path: "/api/v1/{proxy+}",

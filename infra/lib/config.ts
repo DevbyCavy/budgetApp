@@ -39,11 +39,23 @@ export interface EnvConfig {
   multiAz: boolean;
   /** Days of automated RDS backups to keep. */
   backupRetentionDays: number;
+  /**
+   * API Gateway throttle, in requests per second (steady rate, and short bursts above it).
+   *
+   * This is ONE limit shared by every user: HTTP APIs can't throttle per caller. So it's a
+   * safety net for the database and the bill, set well above normal use, not a per-user limit.
+   * Sizing: a screen load is about 3-5 calls, so 50/s covers a few hundred people using the app
+   * at once. Each concurrently running Lambda holds one DB connection, and a db.t4g.micro allows
+   * about 100, so the burst stays at 100. Per-user or per-IP limits come from AWS WAF in front of
+   * the API on real AWS (see infra/README.md, "Before the first real AWS deploy").
+   */
+  apiThrottle: { ratePerSecond: number; burst: number };
   /** GitHub repo (owner/name) allowed to deploy here through OIDC; see lib/ci-stack.ts. */
   githubRepo?: string;
 }
 
 const GITHUB_REPO = "DevbyCavy/budgetApp";
+const API_THROTTLE = { ratePerSecond: 50, burst: 100 };
 
 const AZS_EU_WEST_1 = ["eu-west-1a", "eu-west-1b"];
 
@@ -60,6 +72,7 @@ const configs: Record<EnvName, EnvConfig> = {
     deletionProtection: false,
     multiAz: false,
     backupRetentionDays: 1,
+    apiThrottle: API_THROTTLE,
   },
   // Region is still an open question in budget-app-architecture.md (eu-west-1 vs af-south-1).
   staging: {
@@ -73,6 +86,7 @@ const configs: Record<EnvName, EnvConfig> = {
     deletionProtection: false,
     multiAz: false,
     backupRetentionDays: 7,
+    apiThrottle: API_THROTTLE,
     githubRepo: GITHUB_REPO,
   },
   prod: {
@@ -86,6 +100,7 @@ const configs: Record<EnvName, EnvConfig> = {
     deletionProtection: true,
     multiAz: false,
     backupRetentionDays: 7,
+    apiThrottle: API_THROTTLE,
     githubRepo: GITHUB_REPO,
   },
 };

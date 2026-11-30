@@ -247,7 +247,7 @@ The app never holds bank details, card numbers or bank logins.
 - **Network.** RDS has no public access. Its security group accepts only the VPC Lambdas' security group.
 - **Least privilege.** Each Lambda has its own IAM role. Only `sender` can read the WhatsApp secret.
 - **Encryption.** HTTPS everywhere. RDS and S3 are encrypted at rest with KMS, with automated RDS backups.
-- **Abuse limits.** API Gateway throttling, and Zod validation on every input.
+- **Abuse limits.** API Gateway throttling (one limit shared by all callers, sized for the database), AWS WAF per-IP rate limits on real AWS, a 100 KB request body cap, and Zod validation on every input.
 - **User control.** Data export (to S3, delivered as a presigned download link) and account deletion. This prepares for Zimbabwe's Cyber and Data Protection Act.
 - **No ads, no data selling.**
 
