@@ -14,22 +14,38 @@ export class HttpError extends Error {
 export const notFound = (what: string) => new HttpError(404, "not_found", `${what} not found`);
 export const badRequest = (code: string, message: string) => new HttpError(400, code, message);
 
+type DbErrorFields = { code?: string; constraint?: string; table?: string; column?: string };
+
+/**
+ * The Postgres error behind a database failure. Drizzle (0.44+) wraps driver errors in a
+ * DrizzleQueryError whose `cause` is the pg error carrying the SQLSTATE `code`.
+ */
+export function dbError(err: unknown): DbErrorFields {
+  const e = (err ?? {}) as DbErrorFields & { cause?: unknown };
+  return e.code ? e : ((e.cause ?? {}) as DbErrorFields);
+}
+
 /**
  * What gets logged for an unexpected error: what failed and where, never the request's data.
  * Database errors put the offending values (amounts, notes, dates) in their message and detail,
- * and those would otherwise end up in CloudWatch. The stack trace's first line is the message,
- * so it's dropped too.
+ * and those would otherwise end up in CloudWatch. The stack trace starts with the message, which
+ * can span several lines (Drizzle's ends with "params: ..."), so only the "at ..." frames are kept.
  */
 export function safeErrorLog(err: unknown, req: { method: string; route?: { path?: string }; baseUrl?: string }) {
-  const e = (err ?? {}) as { name?: string; code?: string; constraint?: string; table?: string; column?: string; stack?: string };
+  const e = (err ?? {}) as { name?: string; stack?: string };
+  const db = dbError(err);
   return {
     route: `${req.method} ${req.baseUrl ?? ""}${req.route?.path ?? ""}`,
     name: e.name,
-    code: e.code,
-    constraint: e.constraint,
-    table: e.table,
-    column: e.column,
-    stack: e.stack?.split("\n").slice(1, 8).join("\n"),
+    code: db.code,
+    constraint: db.constraint,
+    table: db.table,
+    column: db.column,
+    stack: e.stack
+      ?.split("\n")
+      .filter((line) => line.trimStart().startsWith("at "))
+      .slice(0, 7)
+      .join("\n"),
   };
 }
 

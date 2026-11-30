@@ -4,7 +4,7 @@ import { createGoalSchema, createWithdrawalSchema, money, updateGoalSchema } fro
 import type { Db } from "../db/client";
 import { goals, goalWithdrawals, wallets } from "../db/schema";
 import { todayIn } from "../allocation";
-import { badRequest, notFound } from "../http/errors";
+import { badRequest, dbError, notFound } from "../http/errors";
 import { goalView, loadGoals } from "../services/goals";
 
 export function goalsRouter(db: Db) {
@@ -80,6 +80,6 @@ export function goalsRouter(db: Db) {
 
 /** A malformed id in the URL is a 404, not a database error. */
 function rethrowBadUuid(err: unknown): never {
-  if ((err as { code?: string }).code === "22P02") throw notFound("Goal");
+  if (dbError(err).code === "22P02") throw notFound("Goal");
   throw err;
 }

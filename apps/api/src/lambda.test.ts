@@ -74,6 +74,19 @@ describe("safeErrorLog", () => {
     expect(log.stack).toContain("at ");
   });
 
+  it("unwraps Drizzle's query error and drops its multi-line message with the params", async () => {
+    const { DrizzleQueryError } = await import("drizzle-orm/errors");
+    const pgErr = Object.assign(new Error('invalid input syntax for type uuid: "abc"'), { code: "22P02", table: "goals" });
+    const err = new DrizzleQueryError('select * from "goals" where "id" = $1', ["secret-note-value", "999.99"], pgErr);
+    const log = safeErrorLog(err, { method: "PATCH", baseUrl: "/api/v1/goals", route: { path: "/:id" } });
+    expect(log).toMatchObject({ code: "22P02", table: "goals" });
+    const text = JSON.stringify(log);
+    expect(text).not.toContain("secret-note-value");
+    expect(text).not.toContain("999.99");
+    expect(text).not.toContain("params");
+    expect(log.stack?.split("\n").every((l) => l.trimStart().startsWith("at "))).toBe(true);
+  });
+
   it("copes with non-Error values", () => {
     expect(safeErrorLog("boom", { method: "GET" })).toMatchObject({ route: "GET " });
     expect(safeErrorLog(undefined, { method: "GET" }).name).toBeUndefined();
