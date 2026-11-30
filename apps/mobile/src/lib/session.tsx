@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as SecureStore from "expo-secure-store";
 import { useQueryClient } from "@tanstack/react-query";
-import { setAuth } from "./api";
-import { AuthError, decodeJwt, refresh, revoke, signIn as cognitoSignIn, type Tokens } from "./cognito/client";
+import { api, setAuth } from "./api";
+import { AuthError, decodeJwt, deleteUser, refresh, revoke, signIn as cognitoSignIn, type Tokens } from "./cognito/client";
 import { AUTH_MODE, COGNITO } from "./config";
 
 /**
@@ -29,6 +29,11 @@ interface Session {
   /** Cognito mode only. Throws AuthError with a message fit to show. */
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
+  /**
+   * Deletes the user's data (API) and then their sign-in account (Cognito), then signs out.
+   * Cognito mode asks for the password again first, so an unlocked phone isn't enough.
+   */
+  deleteAccount: (password?: string) => Promise<void>;
 }
 
 const DEV_KEY = "dev-user-id";
@@ -154,9 +159,29 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await clear();
   }, [clear]);
 
+  const deleteAccount = useCallback(
+    async (password?: string) => {
+      if (AUTH_MODE === "cognito") {
+        if (!COGNITO || !userLabel) throw new AuthError("signed_out", "Signed out");
+        if (!password) throw new AuthError("password_required", "Enter your password");
+        // Re-check the password; this also gives a fresh access token for the two calls below.
+        const fresh = await cognitoSignIn(COGNITO, userLabel, password);
+        tokens.current = fresh;
+        // Data first: if the app stops halfway, signing in again finds no profile and the user
+        // can simply delete again. The other order could leave data with no way to reach it.
+        await api("/me", { method: "DELETE" });
+        await deleteUser(COGNITO, fresh.accessToken);
+      } else {
+        await api("/me", { method: "DELETE" });
+      }
+      await clear();
+    },
+    [clear, userLabel],
+  );
+
   const value = useMemo(
-    () => ({ status, userLabel, signInDev, signIn, signOut }),
-    [status, userLabel, signInDev, signIn, signOut],
+    () => ({ status, userLabel, signInDev, signIn, signOut, deleteAccount }),
+    [status, userLabel, signInDev, signIn, signOut, deleteAccount],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

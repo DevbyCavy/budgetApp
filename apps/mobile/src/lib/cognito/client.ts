@@ -35,6 +35,9 @@ export class AuthError extends Error {
 
 const FRIENDLY: Record<string, string> = {
   NotAuthorizedException: "Incorrect email or password.",
+  // Real Cognito hides unknown emails behind NotAuthorizedException (preventUserExistenceErrors);
+  // Floci doesn't, so say the same thing rather than reveal which emails have accounts.
+  UserNotFoundException: "Incorrect email or password.",
   UsernameExistsException: "There's already an account with this email. Sign in instead.",
   CodeMismatchException: "That code isn't right. Check the most recent email we sent.",
   ExpiredCodeException: "That code has expired. Send a new one.",
@@ -152,6 +155,11 @@ export function forgotPassword(config: CognitoConfig, email: string) {
 
 export function confirmForgotPassword(config: CognitoConfig, email: string, code: string, password: string) {
   return call(config, "ConfirmForgotPassword", { ClientId: config.clientId, Username: email, ConfirmationCode: code, Password: password });
+}
+
+/** Deletes the signed-in user's own Cognito account. Needs only their access token. */
+export function deleteUser(config: CognitoConfig, accessToken: string) {
+  return call(config, "DeleteUser", { AccessToken: accessToken });
 }
 
 /** Reads a JWT's payload. Only for display and expiry; API Gateway does the real signature check. */

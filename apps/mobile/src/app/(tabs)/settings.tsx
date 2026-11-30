@@ -1,9 +1,12 @@
 import { useState } from "react";
 import { View } from "react-native";
+import { router } from "expo-router";
+import { useMutation } from "@tanstack/react-query";
 import { amountSchema, CURRENCIES, type Currency } from "@budget/shared";
 import { api } from "@/lib/api";
 import { cleanAmount, formatMoney } from "@/lib/format";
 import { useAllocationRules, useApiMutation, useCategories, useEmergencyFunds, useProfile } from "@/lib/queries";
+import { exportMyData } from "@/lib/exportData";
 import { useSession } from "@/lib/session";
 import type { AllocationRules } from "@/lib/types";
 import { Button, Card, Chips, ErrorText, Field, Loading, Muted, Row, Screen } from "@/ui/components";
@@ -23,9 +26,23 @@ export default function Settings() {
         <Row label="Name" value={profile.name} />
         <Row label="Main currency" value={profile.baseCurrency} />
         <Row label="Signed in as" value={userLabel ?? ""} />
-        <Button title="Sign out" variant="danger" onPress={signOut} />
+        <Button title="Sign out" variant="secondary" onPress={signOut} />
       </Card>
+      <YourDataCard />
     </Screen>
+  );
+}
+
+function YourDataCard() {
+  // Plain mutation: exporting changes nothing, so no cached data needs refetching afterwards.
+  const exportData = useMutation({ mutationFn: exportMyData });
+  return (
+    <Card title="Your data">
+      <Muted>{"Download everything you've entered as a file, or delete your account and all its data."}</Muted>
+      <ErrorText error={exportData.error} />
+      <Button title="Export my data" variant="secondary" loading={exportData.isPending} onPress={() => exportData.mutate(undefined)} />
+      <Button title="Delete account" variant="danger" onPress={() => router.push("/delete-account")} />
+    </Card>
   );
 }
 

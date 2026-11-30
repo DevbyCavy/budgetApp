@@ -5,7 +5,18 @@ import request from "supertest";
 import { eq, like } from "drizzle-orm";
 import { createApp } from "./app";
 import { createDb } from "./db/client";
-import { messageOutbox, users } from "./db/schema";
+import {
+  categories,
+  emergencyFundContributions,
+  expenseEntries,
+  goalContributions,
+  goals,
+  goalWithdrawals,
+  incomeEntries,
+  messageOutbox,
+  users,
+  wallets,
+} from "./db/schema";
 
 const { db, pool } = createDb();
 const app = createApp({ db, devAuth: true });
@@ -18,6 +29,7 @@ function as(sub: string) {
     put: (url: string, body: object) => request(app).put(`/api/v1${url}`).set(h).send(body),
     post: (url: string, body: object) => request(app).post(`/api/v1${url}`).set(h).send(body),
     patch: (url: string, body: object) => request(app).patch(`/api/v1${url}`).set(h).send(body),
+    delete: (url: string) => request(app).delete(`/api/v1${url}`).set(h),
   };
 }
 
@@ -188,5 +200,85 @@ describe("income allocation end to end", () => {
     expect(res.body.goals).toHaveLength(2);
     expect(res.body.emergencyFunds[0]).toMatchObject({ currency: "USD", saved: "500.00" });
     expect(res.body.month).toHaveProperty("totals");
+  });
+});
+
+describe("data export and account deletion", () => {
+  const me = as("leaver");
+  const other = as("stayer");
+  let usd: string;
+  let goalId: string;
+
+  beforeAll(async () => {
+    // Touch every table, including the links that don't cascade on their own
+    // (income → wallet, expense → category, goal contribution → income).
+    const profile = await me.put("/me", { name: "Leaver", baseCurrency: "USD" });
+    usd = profile.body.wallets.find((w: { currency: string }) => w.currency === "USD").id;
+    await me.put("/allocation-rules", { essentialsAmount: "100", goalsSharePct: 50 });
+    await me.put("/emergency-fund", { currency: "USD", targetAmount: "200" });
+    goalId = (await me.post("/goals", { name: "Bike", price: "300", currency: "USD", priorityWeight: 2 })).body.id;
+    await me.post("/income", { walletId: usd, amount: "800", sourceType: "salary", receivedOn: "2026-11-02", note: "November pay" });
+    const food = (await me.post("/categories", { name: "Food", currency: "USD" })).body.id;
+    await me.post("/expenses", { walletId: usd, amount: "20", categoryId: food, spentOn: "2026-11-03" });
+    await me.post(`/goals/${goalId}/withdrawals`, { amount: "10", reason: "Bus fare", withdrawnOn: "2026-11-04" });
+    await other.put("/me", { name: "Stayer", baseCurrency: "USD" });
+  });
+
+  it("needs a profile to export", async () => {
+    expect((await as("nobody").get("/me/export")).status).toBe(409);
+  });
+
+  it("exports everything the user stored, as exact amount strings", async () => {
+    const res = await me.get("/me/export");
+    expect(res.status).toBe(200);
+    expect(res.headers["content-disposition"]).toMatch(/attachment; filename="budget-export-\d{4}-\d{2}-\d{2}\.json"/);
+    const x = res.body;
+    expect(x.format).toBe("budget-app-export/1");
+    expect(x.profile).toMatchObject({ name: "Leaver", baseCurrency: "USD", cognitoSub: `${RUN}-leaver` });
+    expect(x.allocationRules).toEqual({ essentialsAmount: "100.00", goalsSharePct: 50 });
+    expect(x.wallets.map((w: { currency: string }) => w.currency)).toEqual(["USD", "ZiG"]);
+    expect(x.income).toEqual([expect.objectContaining({ amount: "800.00", note: "November pay", essentialsReserved: "100.00" })]);
+    expect(x.expenses).toEqual([expect.objectContaining({ amount: "20.00", spentOn: "2026-11-03" })]);
+    expect(x.categories).toEqual([expect.objectContaining({ name: "Food", monthlyLimit: null })]);
+    expect(x.emergencyFund.targets).toEqual([{ currency: "USD", targetAmount: "200.00" }]);
+    expect(x.emergencyFund.contributions).toEqual([expect.objectContaining({ amount: "200.00" })]);
+    expect(x.goals).toHaveLength(1);
+    expect(x.goals[0]).toMatchObject({ name: "Bike", price: "300.00" });
+    expect(x.goals[0].contributions.length).toBeGreaterThan(0);
+    expect(x.goals[0].withdrawals).toEqual([expect.objectContaining({ amount: "10.00", reason: "Bus fare" })]);
+    // Rows are the user's own, so their user_id isn't repeated on each one.
+    expect(JSON.stringify(x)).not.toContain('"userId"');
+    expect(JSON.stringify(x)).not.toContain("Stayer");
+  });
+
+  it("deletes every row the user owns, and nobody else's", async () => {
+    const [user] = await db.select().from(users).where(eq(users.cognitoSub, `${RUN}-leaver`));
+    const res = await me.delete("/me");
+    expect(res.status).toBe(204);
+
+    expect((await me.get("/me")).status).toBe(409);
+    const uid = user!.id;
+    const left = await Promise.all([
+      db.select().from(users).where(eq(users.id, uid)),
+      db.select().from(wallets).where(eq(wallets.userId, uid)),
+      db.select().from(incomeEntries).where(eq(incomeEntries.userId, uid)),
+      db.select().from(expenseEntries).where(eq(expenseEntries.userId, uid)),
+      db.select().from(categories).where(eq(categories.userId, uid)),
+      db.select().from(emergencyFundContributions).where(eq(emergencyFundContributions.userId, uid)),
+      db.select().from(goals).where(eq(goals.userId, uid)),
+      db.select().from(goalContributions).where(eq(goalContributions.goalId, goalId)),
+      db.select().from(goalWithdrawals).where(eq(goalWithdrawals.goalId, goalId)),
+      db.select().from(messageOutbox).where(eq(messageOutbox.userId, uid)),
+    ]);
+    expect(left.map((rows) => rows.length)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+
+    expect((await other.get("/me")).body.name).toBe("Stayer");
+  });
+
+  it("is idempotent, and the same sign-in can start over", async () => {
+    expect((await me.delete("/me")).status).toBe(204);
+    const fresh = await me.put("/me", { name: "Back again", baseCurrency: "ZiG" });
+    expect(fresh.status).toBe(200);
+    expect((await me.get("/goals")).body).toEqual([]);
   });
 });
