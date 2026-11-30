@@ -2,7 +2,7 @@ import { Text, View } from "react-native";
 import { router } from "expo-router";
 import { formatMoney } from "@/lib/format";
 import { useDashboard, useProfile } from "@/lib/queries";
-import { Button, Card, ErrorText, Loading, Muted, ProgressBar, Row, Screen, styles } from "@/ui/components";
+import { Button, Card, ErrorText, LinkButton, Loading, Muted, ProgressBar, Row, Screen, styles } from "@/ui/components";
 import { GoalCard } from "@/ui/GoalCard";
 import { space } from "@/ui/theme";
 
@@ -41,7 +41,18 @@ export default function Home() {
           </Card>
 
           {d.emergencyFunds.map((f) => (
-            <Card key={f.currency} title={`Emergency fund · ${f.currency}`}>
+            <Card
+              key={f.currency}
+              title={`Emergency fund · ${f.currency}`}
+              action={
+                f.saved !== "0.00" ? (
+                  <LinkButton
+                    title="Withdraw"
+                    onPress={() => router.push({ pathname: "/fund-withdraw", params: { currency: f.currency } })}
+                  />
+                ) : undefined
+              }
+            >
               <ProgressBar pct={f.progressPct} />
               <Muted>
                 {formatMoney(f.saved, f.currency)} of {formatMoney(f.targetAmount, f.currency)}

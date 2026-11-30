@@ -14,6 +14,7 @@ import {
 import { allocateIncome, monthStart, nextMonthStart, todayIn } from "../allocation";
 import type { User } from "../http/auth";
 import { notFound } from "../http/errors";
+import { fundSavedByCurrency } from "./fund";
 import { estimatedDateFor, loadGoals, loadOpenWithdrawals } from "./goals";
 import { enqueueMessages, type OutgoingMessage } from "./outbox";
 
@@ -58,16 +59,8 @@ export async function recordIncome(db: Db, user: User, input: CreateIncome) {
       .select()
       .from(emergencyFund)
       .where(and(eq(emergencyFund.userId, user.id), eq(emergencyFund.currency, currency)));
-    let fundSaved = "0";
-    if (fund) {
-      const [row] = (await tx
-        .select({ saved: sql<string>`coalesce(sum(${emergencyFundContributions.amount}), 0)` })
-        .from(emergencyFundContributions)
-        .where(and(eq(emergencyFundContributions.userId, user.id), eq(emergencyFundContributions.currency, currency)))) as [
-        { saved: string },
-      ];
-      fundSaved = row.saved;
-    }
+    // Contributions minus withdrawals, so money taken out is refilled from this income first.
+    const fundSaved = fund ? toAmountString((await fundSavedByCurrency(tx, user.id, currency)).get(currency) ?? ZERO) : "0";
 
     const goalRows = await loadGoals(tx, user.id, { currency });
     const withdrawals = await loadOpenWithdrawals(tx, user.id, currency);

@@ -8,6 +8,7 @@ import { createDb } from "./db/client";
 import {
   categories,
   emergencyFundContributions,
+  emergencyFundWithdrawals,
   expenseEntries,
   goalContributions,
   goals,
@@ -242,6 +243,51 @@ describe("income allocation end to end", () => {
   });
 });
 
+describe("emergency fund withdrawals", () => {
+  const me = as("dipper");
+  let usd: string;
+  const fundUsd = async () => (await me.get("/emergency-fund")).body.find((f: { currency: string }) => f.currency === "USD");
+  const balance = async () => (await me.get("/me")).body.wallets.find((w: { id: string }) => w.id === usd).balance;
+
+  beforeAll(async () => {
+    usd = (await me.put("/me", { name: "Dipper", baseCurrency: "USD" })).body.wallets.find((w: { currency: string }) => w.currency === "USD").id;
+    await me.put("/emergency-fund", { currency: "USD", targetAmount: "200" });
+    // No essentials or goals: 200 fills the fund, 300 is spendable.
+    await me.post("/income", { walletId: usd, amount: "500", sourceType: "salary", receivedOn: "2026-11-01" });
+  });
+
+  it("can't take out more than is saved", async () => {
+    const res = await me.post("/emergency-fund/withdrawals", { currency: "USD", amount: "200.01", reason: "Car", withdrawnOn: "2026-11-02" });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("insufficient_savings");
+    expect(res.body.message).toBe("Only 200.00 USD is in your USD emergency fund");
+    const zig = await me.post("/emergency-fund/withdrawals", { currency: "ZiG", amount: "1", reason: "Car", withdrawnOn: "2026-11-02" });
+    expect(zig.status).toBe(400);
+  });
+
+  it("moves the money to the wallet and lowers the fund", async () => {
+    const before = await balance();
+    const res = await me.post("/emergency-fund/withdrawals", { currency: "USD", amount: "80", reason: "Doctor", withdrawnOn: "2026-11-02" });
+    expect(res.status).toBe(201);
+    expect(res.body.fund).toEqual({ currency: "USD", targetAmount: "200.00", saved: "120.00", progressPct: 60 });
+    expect(Number(res.body.walletBalance)).toBeCloseTo(Number(before) + 80, 2);
+    expect(await fundUsd()).toMatchObject({ saved: "120.00" });
+  });
+
+  it("refills the fund from the next income before anything else", async () => {
+    const res = await me.post("/income", { walletId: usd, amount: "100", sourceType: "side_deal", receivedOn: "2026-11-10" });
+    expect(res.body.allocation.emergencyFund).toBe("80.00");
+    expect(res.body.allocation.free).toBe("20.00");
+    expect(await fundUsd()).toMatchObject({ saved: "200.00", progressPct: 100 });
+  });
+
+  it("validates the request", async () => {
+    const res = await me.post("/emergency-fund/withdrawals", { currency: "USD", amount: "10", reason: "  ", withdrawnOn: "2026-02-30" });
+    expect(res.status).toBe(400);
+    expect(res.body.issues.map((i: { path: string[] }) => i.path[0]).sort()).toEqual(["reason", "withdrawnOn"]);
+  });
+});
+
 describe("data export and account deletion", () => {
   const me = as("leaver");
   const other = as("stayer");
@@ -260,6 +306,7 @@ describe("data export and account deletion", () => {
     const food = (await me.post("/categories", { name: "Food", currency: "USD" })).body.id;
     await me.post("/expenses", { walletId: usd, amount: "20", categoryId: food, spentOn: "2026-11-03" });
     await me.post(`/goals/${goalId}/withdrawals`, { amount: "10", reason: "Bus fare", withdrawnOn: "2026-11-04" });
+    await me.post("/emergency-fund/withdrawals", { currency: "USD", amount: "5", reason: "Pharmacy", withdrawnOn: "2026-11-05" });
     await other.put("/me", { name: "Stayer", baseCurrency: "USD" });
   });
 
@@ -281,6 +328,7 @@ describe("data export and account deletion", () => {
     expect(x.categories).toEqual([expect.objectContaining({ name: "Food", monthlyLimit: null })]);
     expect(x.emergencyFund.targets).toEqual([{ currency: "USD", targetAmount: "200.00" }]);
     expect(x.emergencyFund.contributions).toEqual([expect.objectContaining({ amount: "200.00" })]);
+    expect(x.emergencyFund.withdrawals).toEqual([expect.objectContaining({ amount: "5.00", reason: "Pharmacy" })]);
     expect(x.goals).toHaveLength(1);
     expect(x.goals[0]).toMatchObject({ name: "Bike", price: "300.00" });
     expect(x.goals[0].contributions.length).toBeGreaterThan(0);
@@ -308,8 +356,9 @@ describe("data export and account deletion", () => {
       db.select().from(goalContributions).where(eq(goalContributions.goalId, goalId)),
       db.select().from(goalWithdrawals).where(eq(goalWithdrawals.goalId, goalId)),
       db.select().from(messageOutbox).where(eq(messageOutbox.userId, uid)),
+      db.select().from(emergencyFundWithdrawals).where(eq(emergencyFundWithdrawals.userId, uid)),
     ]);
-    expect(left.map((rows) => rows.length)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(left.map((rows) => rows.length)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 
     expect((await other.get("/me")).body.name).toBe("Stayer");
   });

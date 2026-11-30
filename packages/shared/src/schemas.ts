@@ -99,6 +99,13 @@ export const emergencyFundSchema = z.object({
   targetAmount: amountSchema,
 });
 
+export const emergencyFundWithdrawalSchema = z.object({
+  currency: currencySchema,
+  amount: amountSchema,
+  reason: z.string().trim().min(1).max(500),
+  withdrawnOn: isoDateSchema,
+});
+
 export const allocationRulesSchema = z.object({
   essentialsAmount: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/),
   goalsSharePct: z.number().int().min(0).max(100),

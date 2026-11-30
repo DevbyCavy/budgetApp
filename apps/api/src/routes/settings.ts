@@ -1,30 +1,28 @@
 import { Router } from "express";
 import { and, eq, gte, lt, sql } from "drizzle-orm";
-import { allocationRulesSchema, emergencyFundSchema, money, toAmountString } from "@budget/shared";
-import type { Db } from "../db/client";
+import { allocationRulesSchema, emergencyFundSchema, emergencyFundWithdrawalSchema, money, toAmountString, ZERO } from "@budget/shared";
+import type { Db, Executor } from "../db/client";
 import {
   allocationRules,
   categories,
   emergencyFund,
-  emergencyFundContributions,
+  emergencyFundWithdrawals,
   expenseEntries,
   incomeEntries,
   wallets,
 } from "../db/schema";
 import { monthStart, nextMonthStart, todayIn } from "../allocation";
+import { badRequest } from "../http/errors";
+import { fundSavedByCurrency } from "../services/fund";
 import { goalView, loadGoals } from "../services/goals";
 
-async function loadFunds(db: Db, userId: string) {
+async function loadFunds(db: Executor, userId: string) {
   const [targets, saved] = await Promise.all([
     db.select().from(emergencyFund).where(eq(emergencyFund.userId, userId)),
-    db
-      .select({ currency: emergencyFundContributions.currency, total: sql<string>`sum(${emergencyFundContributions.amount})` })
-      .from(emergencyFundContributions)
-      .where(eq(emergencyFundContributions.userId, userId))
-      .groupBy(emergencyFundContributions.currency),
+    fundSavedByCurrency(db, userId),
   ]);
   return targets.map((f) => {
-    const s = money(saved.find((x) => x.currency === f.currency)?.total ?? 0);
+    const s = saved.get(f.currency) ?? ZERO;
     return {
       currency: f.currency,
       targetAmount: f.targetAmount,
@@ -48,6 +46,40 @@ export function emergencyFundRouter(db: Db) {
       .values({ userId: req.user!.id, ...body })
       .onConflictDoUpdate({ target: [emergencyFund.userId, emergencyFund.currency], set: { targetAmount: body.targetAmount } });
     res.json(await loadFunds(db, req.user!.id));
+  });
+
+  // Take money out of the fund for an emergency (decided 2026-11-30). It goes to the wallet as
+  // spendable money; the fund refills from later income before goals get anything.
+  r.post("/withdrawals", async (req, res) => {
+    const body = emergencyFundWithdrawalSchema.parse(req.body);
+    const user = req.user!;
+    const result = await db.transaction(async (tx) => {
+      // Lock the wallet first, the same order as income allocation, so the saved amount can't move.
+      const [wallet] = await tx
+        .select()
+        .from(wallets)
+        .where(and(eq(wallets.userId, user.id), eq(wallets.currency, body.currency)))
+        .for("update");
+      const saved = (await fundSavedByCurrency(tx, user.id, body.currency)).get(body.currency) ?? ZERO;
+      if (!wallet || money(body.amount).gt(saved)) {
+        throw badRequest(
+          "insufficient_savings",
+          `Only ${toAmountString(saved)} ${body.currency} is in your ${body.currency} emergency fund`,
+        );
+      }
+      const [withdrawal] = await tx
+        .insert(emergencyFundWithdrawals)
+        .values({ userId: user.id, ...body })
+        .returning();
+      const [updated] = await tx
+        .update(wallets)
+        .set({ balance: sql`${wallets.balance} + ${body.amount}` })
+        .where(eq(wallets.id, wallet.id))
+        .returning();
+      const fund = (await loadFunds(tx, user.id)).find((f) => f.currency === body.currency) ?? null;
+      return { withdrawal: withdrawal!, fund, walletBalance: updated!.balance };
+    });
+    res.status(201).json(result);
   });
 
   return r;

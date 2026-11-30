@@ -205,6 +205,7 @@ The REST API lives under `/api/v1`. Every route needs a Cognito JWT, validated b
 | GET | /income?from=&to= | Income history |
 | POST / GET | /expenses | Log and list spending |
 | GET / PUT | /emergency-fund | Read or set the target |
+| POST | /emergency-fund/withdrawals | Take money out for an emergency; later income refills the fund first |
 | GET / PUT | /me | Profile setup (name, base currency, timezone, phone); creating it opens a USD and a ZiG wallet |
 | GET / POST | /categories | List and create spending categories |
 | GET / POST | /goals | List with saved amount and estimated date; create |
@@ -295,6 +296,6 @@ The iOS app is built and shipped entirely from the PC using Expo's cloud service
 - [x] Essentials: a monthly reserve in the user's base currency, taken from that month's incomes (by `received_on`) until covered; income in other currencies skips it. Each income records what it reserved in `essentials_reserved`. *(Decided 2026-10-19.)*
 - [x] Wallet balance means spendable money: income adds essentials + free money; goal and emergency-fund allocations are set aside, not in the balance; expenses subtract; goal withdrawals add back. *(Confirmed 2026-11-30.)*
 - [x] Overspending: an expense larger than the wallet's spendable balance is refused (`400 insufficient_funds`), and the app suggests withdrawing from a goal or the emergency fund. *(Decided 2026-11-30.)*
-- [x] Emergency fund withdrawals: allowed, like goal withdrawals. Money moves to the wallet, and because the fund is topped up before goals, later income refills it first. *(Decided 2026-11-30; route not built yet.)*
+- [x] Emergency fund withdrawals: allowed, like goal withdrawals. Money moves to the wallet, and because the fund is topped up before goals, later income refills it first. Recorded in `emergency_fund_withdrawals`; the fund's saved amount is contributions minus withdrawals. *(Decided 2026-11-30.)*
 - [ ] `PUT /notifications/preferences`: the schema has no column for message frequency. Add one, or opt-in only? Decide with the WhatsApp work (roadmap step 5), along with the webhook.
 - [x] Overfunding: the engine caps each goal at what it still needs and spreads the excess across the other goals by weight; anything left over becomes free money. *(Confirmed 2026-11-30.)*

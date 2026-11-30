@@ -110,6 +110,22 @@ export const emergencyFundContributions = pgTable(
   (t) => [index("ef_contrib_user_currency_idx").on(t.userId, t.currency)],
 );
 
+// Money taken out of the emergency fund. Saved = contributions - withdrawals. No repayment rows
+// are needed: the fund is topped up to its target before goals, so later income refills it first.
+export const emergencyFundWithdrawals = pgTable(
+  "emergency_fund_withdrawals",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    currency: currencyEnum("currency").notNull(),
+    amount: amount("amount").notNull(),
+    reason: text("reason").notNull(),
+    withdrawnOn: date("withdrawn_on").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("ef_withdrawal_user_currency_idx").on(t.userId, t.currency)],
+);
+
 export const goals = pgTable("goals", {
   id: id(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
