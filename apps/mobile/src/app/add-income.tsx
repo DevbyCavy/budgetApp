@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { amountSchema, type Currency } from "@budget/shared";
 import { api } from "@/lib/api";
 import { cleanAmount, formatMoney, SOURCE_LABELS, today } from "@/lib/format";
@@ -13,11 +13,15 @@ type Source = keyof typeof SOURCE_LABELS;
 
 export default function AddIncome() {
   const { data: profile } = useProfile();
-  const [amount, setAmount] = useState("");
-  const [currency, setCurrency] = useState<Currency>(profile?.baseCurrency ?? "USD");
-  const [source, setSource] = useState<Source>("salary");
-  const [date, setDate] = useState(today());
-  const [note, setNote] = useState("");
+  // Pre-filled when logging an undone income again (income/[id].tsx).
+  const p = useLocalSearchParams<{ amount?: string; currency?: string; sourceType?: string; receivedOn?: string; note?: string }>();
+  const [amount, setAmount] = useState(p.amount ?? "");
+  const [currency, setCurrency] = useState<Currency>(
+    p.currency === "USD" || p.currency === "ZiG" ? p.currency : (profile?.baseCurrency ?? "USD"),
+  );
+  const [source, setSource] = useState<Source>(p.sourceType && p.sourceType in SOURCE_LABELS ? (p.sourceType as Source) : "salary");
+  const [date, setDate] = useState(p.receivedOn ?? today());
+  const [note, setNote] = useState(p.note ?? "");
 
   const wallet = profile?.wallets.find((w) => w.currency === currency);
   const clean = cleanAmount(amount);

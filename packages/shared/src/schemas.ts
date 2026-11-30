@@ -67,6 +67,20 @@ export const convertSchema = z
   })
   .refine((c) => c.fromCurrency !== c.toCurrency, { message: "Pick two different currencies", path: ["toCurrency"] });
 
+/** PATCH /expenses/:id: fix any of these; at least one. The wallet can't change (delete and re-add). */
+export const updateExpenseSchema = z
+  .object({
+    amount: amountSchema,
+    categoryId: z.string().uuid(),
+    spentOn: isoDateSchema,
+    note: z.string().max(500).nullable(),
+  })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, "Nothing to change");
+
+/** PATCH /income/:id: only the note. A wrong amount, date or wallet is fixed by undo + log again. */
+export const updateIncomeSchema = z.object({ note: z.string().max(500).nullable() });
+
 /** GET /income filters, e.g. `?sourceType=salary&limit=1` for the most recent salary. */
 export const incomeQuerySchema = dateRangeSchema.extend({
   sourceType: sourceTypeSchema.optional(),
@@ -153,3 +167,4 @@ export type CreateGoal = z.infer<typeof createGoalSchema>;
 export type UpdateGoal = z.infer<typeof updateGoalSchema>;
 export type CreateWithdrawal = z.infer<typeof createWithdrawalSchema>;
 export type AllocationRules = z.infer<typeof allocationRulesSchema>;
+export type UpdateExpense = z.infer<typeof updateExpenseSchema>;

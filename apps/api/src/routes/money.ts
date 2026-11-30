@@ -9,16 +9,67 @@ import {
   max,
   money,
   toAmountString,
+  updateExpenseSchema,
+  updateIncomeSchema,
   ZERO,
 } from "@budget/shared";
 import type { Db } from "../db/client";
-import { categories, expenseEntries, incomeEntries, wallets } from "../db/schema";
+import { categories, expenseEntries, goals, incomeEntries, wallets } from "../db/schema";
 import { monthStart, nextMonthStart } from "../allocation";
-import { badRequest, notFound } from "../http/errors";
+import { badRequest, dbError, notFound } from "../http/errors";
+import { deleteExpense, undoIncome, updateExpense } from "../services/entries";
 import { recordIncome } from "../services/income";
+
+/** A malformed id in the URL is a 404, not a database error. */
+const badUuidAs404 = (what: string) => (err: unknown): never => {
+  if (dbError(err).code === "22P02") throw notFound(what);
+  throw err;
+};
 
 export function incomeRouter(db: Db) {
   const r = Router();
+
+  // One income, with where its money went (for the entry screen).
+  r.get("/:id", async (req, res) => {
+    const [row] = await db
+      .select({ income: incomeEntries, currency: wallets.currency })
+      .from(incomeEntries)
+      .innerJoin(wallets, eq(wallets.id, incomeEntries.walletId))
+      .where(and(eq(incomeEntries.id, req.params.id), eq(incomeEntries.userId, req.user!.id)))
+      .catch(badUuidAs404("Income"));
+    if (!row) throw notFound("Income");
+    const { userId: _userId, allocation, ...income } = row.income;
+    const ids = [...new Set([...(allocation?.goals ?? []), ...(allocation?.repayments ?? [])].map((g) => g.goalId))];
+    const names = ids.length ? await db.select({ id: goals.id, name: goals.name }).from(goals).where(eq(goals.userId, req.user!.id)) : [];
+    const nameOf = (id: string) => names.find((n) => n.id === id)?.name ?? "Goal";
+    res.json({
+      ...income,
+      currency: row.currency,
+      allocation: allocation && {
+        ...allocation,
+        goals: allocation.goals.map((g) => ({ ...g, goalName: nameOf(g.goalId) })),
+        repayments: allocation.repayments.map((rp) => ({ ...rp, goalName: nameOf(rp.goalId) })),
+      },
+    });
+  });
+
+  // Only the note: a wrong amount, date or wallet is fixed by undoing and logging it again.
+  r.patch("/:id", async (req, res) => {
+    const body = updateIncomeSchema.parse(req.body);
+    const [updated] = await db
+      .update(incomeEntries)
+      .set({ note: body.note })
+      .where(and(eq(incomeEntries.id, req.params.id), eq(incomeEntries.userId, req.user!.id)))
+      .returning({ id: incomeEntries.id, note: incomeEntries.note })
+      .catch(badUuidAs404("Income"));
+    if (!updated) throw notFound("Income");
+    res.json(updated);
+  });
+
+  // "Undo": reverses the income's split exactly, when nothing has built on it since (409 otherwise).
+  r.delete("/:id", async (req, res) => {
+    res.json(await undoIncome(db, req.user!, req.params.id));
+  });
 
   r.post("/", async (req, res) => {
     const body = createIncomeSchema.parse(req.body);
@@ -56,6 +107,35 @@ export function incomeRouter(db: Db) {
 
 export function expensesRouter(db: Db) {
   const r = Router();
+
+  r.get("/:id", async (req, res) => {
+    const [row] = await db
+      .select({
+        id: expenseEntries.id,
+        walletId: expenseEntries.walletId,
+        currency: wallets.currency,
+        amount: expenseEntries.amount,
+        categoryId: expenseEntries.categoryId,
+        categoryName: categories.name,
+        spentOn: expenseEntries.spentOn,
+        note: expenseEntries.note,
+      })
+      .from(expenseEntries)
+      .innerJoin(wallets, eq(wallets.id, expenseEntries.walletId))
+      .innerJoin(categories, eq(categories.id, expenseEntries.categoryId))
+      .where(and(eq(expenseEntries.id, req.params.id), eq(expenseEntries.userId, req.user!.id)))
+      .catch(badUuidAs404("Expense"));
+    if (!row) throw notFound("Expense");
+    res.json(row);
+  });
+
+  r.patch("/:id", async (req, res) => {
+    res.json(await updateExpense(db, req.user!, req.params.id, updateExpenseSchema.parse(req.body)));
+  });
+
+  r.delete("/:id", async (req, res) => {
+    res.json(await deleteExpense(db, req.user!, req.params.id));
+  });
 
   r.post("/", async (req, res) => {
     const body = createExpenseSchema.parse(req.body);

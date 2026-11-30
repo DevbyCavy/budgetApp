@@ -86,6 +86,22 @@ export interface ExpenseEntry {
   note: string | null;
 }
 
+/** GET /income/:id. `allocation` is null for incomes logged before undo existed. */
+export interface IncomeDetail extends IncomeEntry {
+  allocation: {
+    essentials: string;
+    emergencyFund: string;
+    free: string;
+    goals: { goalId: string; goalName: string; amount: string }[];
+    repayments: { withdrawalId: string; goalId: string; goalName: string; amount: string }[];
+  } | null;
+}
+
+/** GET /expenses/:id */
+export interface ExpenseDetail extends ExpenseEntry {
+  categoryId: string;
+}
+
 /** POST /expenses. `budget` is null when the category has no monthly limit. */
 export interface ExpenseResult {
   walletBalance: string;

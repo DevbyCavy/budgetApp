@@ -14,6 +14,15 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
+/** An income's split as stored on income_entries.allocation (amounts as 2-decimal strings). */
+export interface StoredAllocation {
+  essentials: string;
+  emergencyFund: string;
+  free: string;
+  goals: { goalId: string; amount: string }[];
+  repayments: { withdrawalId: string; goalId: string; amount: string }[];
+}
+
 // Money is NUMERIC(14,2); Drizzle returns it as a string, which we hand to decimal.js.
 const amount = (name: string) => numeric(name, { precision: 14, scale: 2 });
 const id = () => uuid("id").primaryKey().default(sql`gen_random_uuid()`);
@@ -58,6 +67,11 @@ export const incomeEntries = pgTable(
     note: text("note"),
     /** Essentials taken from this income; the monthly reserve is the sum over the month's incomes. */
     essentialsReserved: amount("essentials_reserved").notNull().default("0"),
+    /**
+     * Exactly how this income was split, so it can be undone precisely (repayments in particular
+     * aren't traceable any other way). Null for incomes logged before undo existed.
+     */
+    allocation: jsonb("allocation").$type<StoredAllocation>(),
     createdAt: createdAt(),
   },
   (t) => [index("income_user_received_idx").on(t.userId, t.receivedOn)],

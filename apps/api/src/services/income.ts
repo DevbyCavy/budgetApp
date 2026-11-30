@@ -93,6 +93,14 @@ export async function recordIncome(db: Db, user: User, input: CreateIncome) {
         receivedOn: input.receivedOn,
         note: input.note,
         essentialsReserved: result.essentials,
+        // The exact split, so "Undo" can reverse it (services/entries.ts).
+        allocation: {
+          essentials: result.essentials,
+          emergencyFund: result.emergencyFund,
+          free: result.free,
+          goals: result.goals.filter((g) => money(g.amount).gt(0)).map((g) => ({ goalId: g.goalId, amount: g.amount })),
+          repayments: result.repayments.map((r) => ({ withdrawalId: r.withdrawalId, goalId: r.goalId, amount: r.amount })),
+        },
       })
       .returning();
 

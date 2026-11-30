@@ -362,6 +362,115 @@ describe("currency conversion", () => {
   });
 });
 
+describe("fixing mistakes: editing and deleting expenses, undoing income", () => {
+  const me = as("fixer");
+  let usd: string;
+  let phone: string;
+  let food: string;
+  let incomeA: string;
+  const balance = async () => (await me.get("/me")).body.wallets.find((w: { id: string }) => w.id === usd).balance;
+  const phoneSaved = async () => (await me.get("/goals")).body.find((g: { id: string }) => g.id === phone).saved;
+  const fundSaved = async () => (await me.get("/emergency-fund")).body.find((f: { currency: string }) => f.currency === "USD").saved;
+  const income = (amount: string, receivedOn: string) =>
+    me.post("/income", { walletId: usd, amount, sourceType: "salary", receivedOn }).then((r) => r.body.income.id as string);
+
+  beforeAll(async () => {
+    usd = (await me.put("/me", { name: "Fixer", baseCurrency: "USD" })).body.wallets.find((w: { currency: string }) => w.currency === "USD").id;
+    await me.put("/allocation-rules", { essentialsAmount: "0", goalsSharePct: 50 });
+    await me.put("/emergency-fund", { currency: "USD", targetAmount: "100" });
+    phone = (await me.post("/goals", { name: "Phone", price: "400", currency: "USD", priorityWeight: 1 })).body.id;
+    food = (await me.post("/categories", { name: "Food", currency: "USD" })).body.id;
+    // 300: 100 fills the fund, half of the other 200 goes to Phone, 100 is free.
+    incomeA = await income("300", "2026-11-01");
+  });
+
+  it("shows one income with where its money went", async () => {
+    const res = await me.get(`/income/${incomeA}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ amount: "300.00", currency: "USD", sourceType: "salary" });
+    expect(res.body.allocation).toMatchObject({ emergencyFund: "100.00", free: "100.00", goals: [{ goalId: phone, goalName: "Phone", amount: "100.00" }] });
+    expect(res.body).not.toHaveProperty("userId");
+  });
+
+  it("edits an expense, moving the wallet by the difference", async () => {
+    const expense = (await me.post("/expenses", { walletId: usd, amount: "30", categoryId: food, spentOn: "2026-11-02" })).body.expense.id;
+    expect(await balance()).toBe("70.00");
+
+    const res = await me.patch(`/expenses/${expense}`, { amount: "50", note: "Groceries", spentOn: "2026-11-03" });
+    expect(res.status).toBe(200);
+    expect(res.body.walletBalance).toBe("50.00");
+    expect((await me.get(`/expenses/${expense}`)).body).toMatchObject({ amount: "50.00", note: "Groceries", spentOn: "2026-11-03", categoryName: "Food" });
+
+    const tooMuch = await me.patch(`/expenses/${expense}`, { amount: "200" });
+    expect(tooMuch.body).toMatchObject({ error: "insufficient_funds", message: "At most 100.00 USD is available for this expense" });
+    expect((await me.patch(`/expenses/${expense}`, {})).status).toBe(400);
+
+    const deleted = await me.delete(`/expenses/${expense}`);
+    expect(deleted.body.walletBalance).toBe("100.00");
+    expect((await me.get(`/expenses/${expense}`)).status).toBe(404);
+  });
+
+  it("only undoes the most recent income in the wallet", async () => {
+    const incomeB = await income("50", "2026-11-04"); // fund full: 25 to Phone, 25 free
+    expect(await balance()).toBe("125.00");
+    const res = await me.delete(`/income/${incomeA}`);
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ error: "cannot_undo", message: "Only your most recent USD income can be undone. Undo the newer ones first." });
+
+    expect((await me.delete(`/income/${incomeB}`)).body.walletBalance).toBe("100.00");
+    expect(await phoneSaved()).toBe("100.00");
+  });
+
+  it("won't undo once its money has been spent or withdrawn", async () => {
+    const spent = (await me.post("/expenses", { walletId: usd, amount: "80", categoryId: food, spentOn: "2026-11-05" })).body.expense.id;
+    expect((await me.delete(`/income/${incomeA}`)).body.message).toContain("Some of it has been spent");
+    await me.delete(`/expenses/${spent}`);
+
+    await me.post(`/goals/${phone}/withdrawals`, { amount: "50", reason: "Rent", withdrawnOn: "2026-11-06" });
+    expect((await me.delete(`/income/${incomeA}`)).body.message).toBe('Money from this income has since been withdrawn from "Phone".');
+    // Put it back (repaying the withdrawal), and it can be undone again.
+    await me.post(`/goals/${phone}/contributions`, { amount: "50" });
+  });
+
+  it("undoes an income exactly, then it's gone", async () => {
+    const res = await me.delete(`/income/${incomeA}`);
+    expect(res.status).toBe(200);
+    expect(res.body.walletBalance).toBe("0.00");
+    expect(await fundSaved()).toBe("0.00");
+    expect(await phoneSaved()).toBe("0.00");
+    expect((await me.get(`/income/${incomeA}`)).status).toBe(404);
+  });
+
+  it("puts back the withdrawal repayments it made", async () => {
+    await income("200", "2026-11-10"); // fund 100, Phone 50, free 50
+    await me.post(`/goals/${phone}/withdrawals`, { amount: "20", reason: "Bus", withdrawnOn: "2026-11-11" });
+    expect(await phoneSaved()).toBe("30.00");
+    const incomeD = await income("60", "2026-11-12"); // repays the 20 first, then Phone 20, free 20
+    expect(await phoneSaved()).toBe("70.00");
+
+    await me.delete(`/income/${incomeD}`);
+    expect(await phoneSaved()).toBe("30.00"); // the withdrawal is open again
+    expect(await balance()).toBe("70.00");
+  });
+
+  it("can't undo incomes logged before the split was recorded, or someone else's", async () => {
+    const old = await income("10", "2026-11-13");
+    await db.update(incomeEntries).set({ allocation: null }).where(eq(incomeEntries.id, old));
+    expect((await me.delete(`/income/${old}`)).body.message).toContain("before undo was available");
+
+    await as("snoop").put("/me", { name: "Snoop", baseCurrency: "USD" });
+    expect((await as("snoop").delete(`/income/${old}`)).status).toBe(404);
+    expect((await me.delete("/income/not-a-uuid")).status).toBe(404);
+  });
+
+  it("edits only an income's note", async () => {
+    const [latest] = (await me.get("/income?limit=1")).body;
+    const res = await me.patch(`/income/${latest.id}`, { note: "Bonus" });
+    expect(res.body).toEqual({ id: latest.id, note: "Bonus" });
+    expect((await me.patch(`/income/${latest.id}`, { amount: "1" })).status).toBe(400);
+  });
+});
+
 describe("adding money to the emergency fund by hand", () => {
   const me = as("saver");
   let usd: string;

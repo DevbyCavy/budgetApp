@@ -136,7 +136,7 @@ Every amount is stored with its own currency and converted only when the user as
 | --- | --- | --- |
 | users | id, cognito_sub, name, phone_e164, base_currency, whatsapp_opt_in_at, timezone | Account and WhatsApp consent |
 | wallets | id, user_id, currency, balance | One balance per currency held |
-| income_entries | id, user_id, wallet_id, amount, source_type (salary / incentive / side_deal / other), received_on, note, essentials_reserved | Money in; each entry triggers allocation |
+| income_entries | id, user_id, wallet_id, amount, source_type (salary / incentive / side_deal / other), received_on, note, essentials_reserved, allocation (jsonb) | Money in; each entry triggers allocation, and stores its exact split so it can be undone |
 | expense_entries | id, user_id, wallet_id, amount, category_id, spent_on, note | Spending, logged in two taps |
 | categories | id, user_id, name, monthly_limit, currency | Rent, food, transport, and so on |
 | emergency_fund | user_id, currency, target_amount | Goal zero, always funded first |
@@ -205,7 +205,10 @@ The REST API lives under `/api/v1`. Every route needs a Cognito JWT, validated b
 | --- | --- | --- |
 | POST | /income | Log income, run allocation, return the breakdown |
 | GET | /income?from=&to= | Income history |
+| GET / PATCH | /income/:id | One income with its split; edit the note only |
+| DELETE | /income/:id | Undo an income: reverses its split exactly, only if nothing has built on it (409 otherwise) |
 | POST / GET | /expenses | Log and list spending |
+| GET / PATCH / DELETE | /expenses/:id | Fix or delete an expense; the wallet moves by the difference |
 | GET / PUT | /emergency-fund | Read or set the target |
 | POST | /emergency-fund/contributions | Add spendable money to the fund by hand, up to its target |
 | POST | /emergency-fund/withdrawals | Take money out for an emergency; later income refills the fund first |
@@ -294,6 +297,7 @@ The iOS app is built and shipped entirely from the PC using Expo's cloud service
 - [x] The same for the emergency fund: "Add money" on the fund card, `POST /emergency-fund/contributions`. The fund needs a target, never goes past it, and the amount can't exceed what's spendable; filling it queues `emergency_fund_full`. The contribution has no `income_entry_id`. *(Decided 2026-11-30.)*
 - [x] Recurring income: stays manual, since only logged money is real. The app offers a one-tap "Log salary again" that pre-fills the last salary; a payday WhatsApp reminder can follow. The app finds it with `GET /income?sourceType=salary&limit=1`. *(Decided 2026-11-30.)*
 - [x] Goals share: one fixed percentage for all income. Revisit if users ask for a separate side-money share. *(Decided 2026-11-30.)*
+- [x] Fixing mistakes: expenses can be edited (amount, category, date, note; the wallet moves by the difference and can't go below zero) or deleted. An income can't be edited in place, because it was already split; it can be undone, which reverses its stored split exactly (including withdrawal repayments), but only while it's the latest income in its wallet, its spendable part is still in the wallet, and its goal and fund money hasn't been withdrawn. Then it's logged again. Incomes from before the split was stored can't be undone. *(Decided 2026-11-30.)*
 - [ ] Business model for franchising: one-off price, subscription, or freemium?
 - [ ] AWS region: af-south-1 (Cape Town, closest, must be enabled, usually pricier) or eu-west-1? Check data-residency needs.
 - [x] Allocation order: essentials stay before the emergency fund. *(Decided 2026-11-30.)*

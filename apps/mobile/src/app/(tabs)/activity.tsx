@@ -1,4 +1,5 @@
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
+import { router } from "expo-router";
 import { formatDate, formatMoney, SOURCE_LABELS, today } from "@/lib/format";
 import { useActivity } from "@/lib/queries";
 import { Card, ErrorText, Loading, Muted, Screen, styles } from "@/ui/components";
@@ -23,7 +24,13 @@ export default function Activity() {
           {items.map((item) => {
             const income = item.kind === "income";
             return (
-              <View key={`${item.kind}-${item.id}`} style={[styles.row, { paddingVertical: space.xs }]}>
+              <Pressable
+                key={`${item.kind}-${item.id}`}
+                accessibilityRole="button"
+                accessibilityHint={income ? "Shows where it went, and lets you undo it" : "Lets you fix or delete it"}
+                onPress={() => router.push({ pathname: income ? "/income/[id]" : "/expense/[id]", params: { id: item.id } })}
+                style={({ pressed }) => [styles.row, { paddingVertical: space.sm, minHeight: 44 }, pressed && { opacity: 0.6 }]}
+              >
                 <View style={{ flexShrink: 1 }}>
                   <Text style={{ fontSize: 16, color: colors.text }} numberOfLines={1}>
                     {income ? SOURCE_LABELS[item.sourceType] : item.categoryName}
@@ -35,7 +42,7 @@ export default function Activity() {
                   {income ? "+" : "−"}
                   {formatMoney(item.amount, item.currency)}
                 </Text>
-              </View>
+              </Pressable>
             );
           })}
         </Card>

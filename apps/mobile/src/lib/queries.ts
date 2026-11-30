@@ -5,8 +5,10 @@ import type {
   Category,
   Dashboard,
   EmergencyFund,
+  ExpenseDetail,
   ExpenseEntry,
   Goal,
+  IncomeDetail,
   IncomeEntry,
   Profile,
 } from "./types";
@@ -38,6 +40,11 @@ export const useAllocationRules = () =>
 export type ActivityItem =
   | ({ kind: "income"; date: string } & IncomeEntry)
   | ({ kind: "expense"; date: string } & ExpenseEntry);
+
+export const useIncome = (id: string) =>
+  useQuery({ queryKey: ["income", id], queryFn: () => api<IncomeDetail>(`/income/${id}`) });
+export const useExpense = (id: string) =>
+  useQuery({ queryKey: ["expense", id], queryFn: () => api<ExpenseDetail>(`/expenses/${id}`) });
 
 /** The most recent currency conversion, whose rate pre-fills the next one (null if none yet). */
 export const useLastConversion = () =>

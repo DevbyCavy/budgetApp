@@ -66,6 +66,8 @@ function Navigation() {
         <Stack.Screen name="fund-add" options={{ ...modal, title: "Add to fund" }} />
         <Stack.Screen name="convert" options={{ ...modal, title: "Convert currency" }} />
         <Stack.Screen name="goal/[id]" options={{ title: "Goal" }} />
+        <Stack.Screen name="income/[id]" options={{ title: "Income" }} />
+        <Stack.Screen name="expense/[id]" options={{ title: "Expense" }} />
         <Stack.Screen name="delete-account" options={{ title: "Delete account" }} />
       </Stack.Protected>
     </Stack>

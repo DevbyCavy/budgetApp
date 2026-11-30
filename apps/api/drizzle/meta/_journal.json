@@ -43,6 +43,13 @@
       "when": 1796045018042,
       "tag": "0005_manual_fund_contributions",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796046392061,
+      "tag": "0006_income_allocation",
+      "breakpoints": true
     }
   ]
 }
