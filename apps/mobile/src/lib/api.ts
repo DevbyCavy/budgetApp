@@ -1,16 +1,6 @@
-import Constants from "expo-constants";
+import { API_URL } from "./config";
 
-/**
- * The API base URL. Defaults to port 3000 on the machine running the Expo dev server,
- * which is the PC's LAN address when the iPhone runs the app in Expo Go.
- */
-function resolveBaseUrl(): string {
-  if (process.env.EXPO_PUBLIC_API_URL) return process.env.EXPO_PUBLIC_API_URL;
-  const host = Constants.expoConfig?.hostUri?.split(":")[0] ?? "localhost";
-  return `http://${host}:3000/api/v1`;
-}
-
-export const API_URL = resolveBaseUrl();
+export { API_URL };
 
 export class ApiError extends Error {
   constructor(
@@ -22,22 +12,38 @@ export class ApiError extends Error {
   }
 }
 
-// Set by the session. Dev auth for now; this becomes the Cognito bearer token.
-let authHeaders: Record<string, string> = {};
-export function setAuthUser(userId: string | null) {
-  authHeaders = userId ? { "x-dev-user": userId } : {};
+/**
+ * Set by the session (session.tsx). `headers(true)` must return headers with a freshly refreshed
+ * token; it's used once when the API answers 401. `onUnauthorized` runs if that retry also fails.
+ */
+interface AuthHooks {
+  headers: (forceRefresh: boolean) => Promise<Record<string, string>>;
+  onUnauthorized: () => void;
+}
+let auth: AuthHooks = { headers: async () => ({}), onUnauthorized: () => {} };
+export function setAuth(hooks: AuthHooks) {
+  auth = hooks;
 }
 
-export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
-  let res: Response;
+async function send(path: string, init: { method?: string; body?: unknown }, forceRefresh: boolean): Promise<Response> {
+  const headers = await auth.headers(forceRefresh);
   try {
-    res = await fetch(`${API_URL}${path}`, {
+    return await fetch(`${API_URL}${path}`, {
       method: init.method ?? "GET",
-      headers: { "content-type": "application/json", ...authHeaders },
+      headers: { "content-type": "application/json", ...headers },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
   } catch {
     throw new ApiError(0, "network_error", `Can't reach the server at ${API_URL}`);
+  }
+}
+
+export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  let res = await send(path, init, false);
+  if (res.status === 401) {
+    // The access token may have expired or been revoked: refresh once and retry.
+    res = await send(path, init, true);
+    if (res.status === 401) auth.onUnauthorized();
   }
   const data = await res.json().catch(() => null);
   if (!res.ok) {

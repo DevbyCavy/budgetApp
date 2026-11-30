@@ -16,6 +16,7 @@
     "infra:deploy": "pnpm --filter @budget/infra deploy:local",
     "infra:migrate": "pnpm --filter @budget/infra migrate:local",
     "infra:smoke": "pnpm --filter @budget/infra smoke:local",
-    "infra:destroy": "pnpm --filter @budget/infra destroy:local"
+    "infra:destroy": "pnpm --filter @budget/infra destroy:local",
+    "infra:mobile-env": "pnpm --filter @budget/infra mobile-env"
   }
 }

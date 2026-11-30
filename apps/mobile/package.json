@@ -5,9 +5,11 @@
   "dependencies": {
     "@budget/shared": "workspace:^",
     "@expo/vector-icons": "^15.0.2",
+    "@noble/hashes": "2.4.0",
     "@tanstack/react-query": "5.104.1",
     "expo": "~58.0.14",
     "expo-constants": "~58.0.12",
+    "expo-crypto": "~58.0.7",
     "expo-font": "~58.0.8",
     "expo-linking": "~58.0.13",
     "expo-router": "~58.0.23",

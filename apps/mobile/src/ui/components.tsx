@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { Ionicons } from "@expo/vector-icons";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -98,12 +99,73 @@ export function LinkButton({ title, onPress }: { title: string; onPress: () => v
   );
 }
 
-export function Field({ label, hint, ...props }: TextInputProps & { label: string; hint?: string }) {
+export function Field({
+  label,
+  hint,
+  error,
+  accessory,
+  style,
+  ...props
+}: TextInputProps & { label: string; hint?: string; error?: string | null; accessory?: ReactNode }) {
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
-      <TextInput placeholderTextColor={colors.muted} style={styles.input} {...props} />
-      {hint ? <Text style={styles.hint}>{hint}</Text> : null}
+      <View>
+        <TextInput
+          placeholderTextColor={colors.muted}
+          accessibilityLabel={label}
+          accessibilityHint={error ?? hint}
+          {...props}
+          style={[styles.input, !!accessory && { paddingRight: 52 }, !!error && { borderColor: colors.danger }, style]}
+        />
+        {accessory ? <View style={styles.inputAccessory}>{accessory}</View> : null}
+      </View>
+      {error ? (
+        <Text style={styles.fieldError} accessibilityLiveRegion="polite">
+          {error}
+        </Text>
+      ) : hint ? (
+        <Text style={styles.hint}>{hint}</Text>
+      ) : null}
+    </View>
+  );
+}
+
+/** A password field with a show/hide toggle. Paste and password managers both work. */
+export function PasswordField(props: TextInputProps & { label: string; hint?: string; error?: string | null }) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <Field
+      secureTextEntry={!visible}
+      autoCapitalize="none"
+      autoCorrect={false}
+      spellCheck={false}
+      {...props}
+      accessory={
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={visible ? "Hide password" : "Show password"}
+          onPress={() => setVisible((v) => !v)}
+          hitSlop={8}
+          style={styles.iconButton}
+        >
+          <Ionicons name={visible ? "eye-off-outline" : "eye-outline"} size={22} color={colors.muted} />
+        </Pressable>
+      }
+    />
+  );
+}
+
+/** A checklist row: muted while unmet, green with a tick once met. */
+export function Check({ met, label }: { met: boolean; label: string }) {
+  return (
+    <View style={styles.check} accessible accessibilityLabel={`${label}${met ? ", done" : ""}`}>
+      <Ionicons
+        name={met ? "checkmark-circle" : "ellipse-outline"}
+        size={18}
+        color={met ? colors.primary : colors.muted}
+      />
+      <Text style={[styles.hint, met && { color: colors.primary }]}>{label}</Text>
     </View>
   );
 }
@@ -233,6 +295,10 @@ export const styles = StyleSheet.create({
   field: { gap: space.xs },
   label: { fontSize: 14, fontWeight: "500", color: colors.text },
   hint: { fontSize: 13, color: colors.muted },
+  fieldError: { fontSize: 13, color: colors.danger },
+  inputAccessory: { position: "absolute", right: 0, top: 0, bottom: 0, justifyContent: "center" },
+  iconButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
+  check: { flexDirection: "row", alignItems: "flex-start", gap: space.sm },
   input: {
     backgroundColor: colors.card,
     borderWidth: 1,
@@ -262,7 +328,7 @@ export const styles = StyleSheet.create({
   fill: { height: 8, borderRadius: 4, backgroundColor: colors.primary },
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", gap: space.md },
   rowLabel: { fontSize: 15, color: colors.muted, flexShrink: 1 },
-  rowValue: { fontSize: 15, color: colors.text, fontVariant: ["tabular-nums"] },
+  rowValue: { fontSize: 15, color: colors.text, fontVariant: ["tabular-nums"], flexShrink: 1, textAlign: "right" },
   strong: { fontWeight: "700", color: colors.text },
   error: { backgroundColor: colors.dangerSoft, borderRadius: radius.md, padding: space.md },
   errorText: { color: colors.danger, fontSize: 14 },

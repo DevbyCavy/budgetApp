@@ -10,7 +10,8 @@
     "deploy:local": "node scripts/with-floci.mjs cdk deploy --all -c env=local --require-approval never --outputs-file cdk-outputs.local.json",
     "destroy:local": "node scripts/with-floci.mjs cdk destroy --all -c env=local --force",
     "migrate:local": "node scripts/with-floci.mjs tsx scripts/migrate.ts",
-    "smoke:local": "node scripts/with-floci.mjs tsx scripts/smoke.ts"
+    "smoke:local": "node scripts/with-floci.mjs tsx scripts/smoke.ts",
+    "mobile-env": "tsx scripts/mobile-env.ts"
   },
   "dependencies": {
     "aws-cdk-lib": "2.276.0",

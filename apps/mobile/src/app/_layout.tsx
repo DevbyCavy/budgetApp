@@ -4,6 +4,7 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { API_URL } from "@/lib/api";
+import { AUTH_MODE } from "@/lib/config";
 import { useProfile } from "@/lib/queries";
 import { SessionProvider, useSession } from "@/lib/session";
 import { Button, ErrorText, Loading, Muted, styles } from "@/ui/components";
@@ -42,10 +43,16 @@ function Navigation() {
 
   const hasProfile = signedIn && !!profile.data;
   const modal = { presentation: "modal" as const };
+  // Signed-out screens after the first: a back button and no title bar clutter.
+  const authStep = { title: "", headerShadowVisible: false, headerStyle: { backgroundColor: colors.background } };
   return (
     <Stack screenOptions={{ headerTintColor: colors.primary, contentStyle: { backgroundColor: colors.background } }}>
       <Stack.Protected guard={!signedIn}>
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+        <Stack.Screen name="sign-up" options={authStep} />
+        <Stack.Screen name="confirm" options={authStep} />
+        <Stack.Screen name="forgot-password" options={authStep} />
+        <Stack.Screen name="reset-password" options={authStep} />
       </Stack.Protected>
       <Stack.Protected guard={signedIn && !hasProfile}>
         <Stack.Screen name="onboarding" options={{ title: "Welcome" }} />
@@ -67,8 +74,10 @@ function CantConnect({ error, onRetry }: { error: unknown; onRetry: () => void }
     <View style={[styles.center, { gap: 16, alignItems: "stretch" }]}>
       <ErrorText error={error} />
       <Muted>
-        Make sure the API is running on your PC (pnpm dev) and that your phone is on the same Wi-Fi. The app is calling{" "}
-        {API_URL}.
+        {AUTH_MODE === "cognito"
+          ? "Make sure Floci is running on your PC (pnpm floci:up) and the stack is deployed, and that your phone is on the same Wi-Fi."
+          : "Make sure the API is running on your PC (pnpm dev) and that your phone is on the same Wi-Fi."}{" "}
+        The app is calling {API_URL}.
       </Muted>
       <Button title="Try again" onPress={onRetry} />
       <Button title="Sign out" variant="secondary" onPress={signOut} />

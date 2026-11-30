@@ -11,7 +11,7 @@ import { space } from "@/ui/theme";
 
 export default function Settings() {
   const { data: profile } = useProfile();
-  const { signOut, userId } = useSession();
+  const { signOut, userLabel } = useSession();
   if (!profile) return <Loading />;
 
   return (
@@ -22,7 +22,7 @@ export default function Settings() {
       <Card title="Account">
         <Row label="Name" value={profile.name} />
         <Row label="Main currency" value={profile.baseCurrency} />
-        <Row label="Signed in as" value={userId ?? ""} />
+        <Row label="Signed in as" value={userLabel ?? ""} />
         <Button title="Sign out" variant="danger" onPress={signOut} />
       </Card>
     </Screen>
