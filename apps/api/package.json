@@ -15,7 +15,7 @@
     "@aws-sdk/rds-signer": "3.1167.0",
     "@budget/shared": "workspace:*",
     "decimal.js": "10.4.3",
-    "drizzle-orm": "0.36.4",
+    "drizzle-orm": "0.45.4",
     "express": "5.1.0",
     "pg": "8.13.1",
     "serverless-http": "3.2.0",
