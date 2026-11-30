@@ -3,10 +3,10 @@ import { api, ApiError } from "./api";
 import type {
   AllocationRules,
   Category,
+  Currency,
   Dashboard,
   EmergencyFund,
   ExpenseDetail,
-  ExpenseEntry,
   Goal,
   IncomeDetail,
   IncomeEntry,
@@ -37,9 +37,16 @@ export const useEmergencyFunds = () =>
 export const useAllocationRules = () =>
   useQuery({ queryKey: ["allocation-rules"], queryFn: () => api<AllocationRules>("/allocation-rules") });
 
+/** One row of GET /activity: everything that moved money. */
+type ActivityBase = { id: string; date: string; currency: Currency; amount: string };
 export type ActivityItem =
-  | ({ kind: "income"; date: string } & IncomeEntry)
-  | ({ kind: "expense"; date: string } & ExpenseEntry);
+  | (ActivityBase & { kind: "income"; sourceType: IncomeEntry["sourceType"]; note: string | null })
+  | (ActivityBase & { kind: "expense"; categoryName: string; note: string | null })
+  | (ActivityBase & { kind: "goal_withdrawal"; goalId: string; goalName: string; reason: string })
+  | (ActivityBase & { kind: "goal_add"; goalId: string; goalName: string })
+  | (ActivityBase & { kind: "fund_withdrawal"; reason: string })
+  | (ActivityBase & { kind: "fund_add" })
+  | (ActivityBase & { kind: "conversion"; fromCurrency: Currency; fromAmount: string; toCurrency: Currency; toAmount: string; zigPerUsd: string });
 
 export const useIncome = (id: string) =>
   useQuery({ queryKey: ["income", id], queryFn: () => api<IncomeDetail>(`/income/${id}`) });
@@ -60,20 +67,11 @@ export const useLastSalary = () =>
     queryFn: async () => (await api<IncomeEntry[]>("/income?sourceType=salary&limit=1"))[0] ?? null,
   });
 
-/** Income and expenses since `from`, newest first. */
+/** Everything that moved money since `from`, newest first (the API sorts it). */
 export function useActivity(from: string) {
   return useQuery({
     queryKey: ["activity", from],
-    queryFn: async (): Promise<ActivityItem[]> => {
-      const [income, expenses] = await Promise.all([
-        api<IncomeEntry[]>(`/income?from=${from}`),
-        api<ExpenseEntry[]>(`/expenses?from=${from}`),
-      ]);
-      return [
-        ...income.map((i) => ({ ...i, kind: "income" as const, date: i.receivedOn })),
-        ...expenses.map((e) => ({ ...e, kind: "expense" as const, date: e.spentOn })),
-      ].sort((a, b) => b.date.localeCompare(a.date));
-    },
+    queryFn: () => api<ActivityItem[]>(`/activity?from=${from}`),
   });
 }
 

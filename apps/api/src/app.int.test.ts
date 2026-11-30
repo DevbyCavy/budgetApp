@@ -362,6 +362,65 @@ describe("currency conversion", () => {
   });
 });
 
+describe("activity history", () => {
+  const me = as("historian");
+  let laptop: string;
+
+  beforeAll(async () => {
+    const usd = (await me.put("/me", { name: "Historian", baseCurrency: "USD" })).body.wallets.find((w: { currency: string }) => w.currency === "USD").id;
+    await me.put("/allocation-rules", { essentialsAmount: "0", goalsSharePct: 50 });
+    await me.put("/emergency-fund", { currency: "USD", targetAmount: "100" });
+    laptop = (await me.post("/goals", { name: "Laptop", price: "500", currency: "USD", priorityWeight: 1 })).body.id;
+    const food = (await me.post("/categories", { name: "Food", currency: "USD" })).body.id;
+
+    await me.post("/income", { walletId: usd, amount: "300", sourceType: "salary", receivedOn: "2026-11-01", note: "Nov" });
+    await me.post("/expenses", { walletId: usd, amount: "20", categoryId: food, spentOn: "2026-11-02" });
+    await me.post(`/goals/${laptop}/withdrawals`, { amount: "10", reason: "Taxi", withdrawnOn: "2026-11-03" });
+    await me.post("/emergency-fund/withdrawals", { currency: "USD", amount: "5", reason: "Meds", withdrawnOn: "2026-11-04" });
+    await me.post("/wallets/convert", { fromCurrency: "USD", toCurrency: "ZiG", amount: "10", zigPerUsd: "26.5", convertedOn: "2026-11-05" });
+    // Made "now", so dated today in the user's timezone.
+    await me.post(`/goals/${laptop}/contributions`, { amount: "15" }); // repays the 10, adds 5
+    await me.post("/emergency-fund/contributions", { currency: "USD", amount: "5" });
+  });
+
+  it("lists everything that moved money, newest first", async () => {
+    const res = await me.get("/activity?from=2026-11-01");
+    expect(res.status).toBe(200);
+    expect(res.body.map((i: { kind: string }) => i.kind)).toEqual([
+      "fund_add",
+      "goal_add",
+      "conversion",
+      "fund_withdrawal",
+      "goal_withdrawal",
+      "expense",
+      "income",
+    ]);
+    const byKind = Object.fromEntries(res.body.map((i: { kind: string }) => [i.kind, i]));
+    expect(byKind.income).toMatchObject({ amount: "300.00", currency: "USD", sourceType: "salary", note: "Nov", date: "2026-11-01" });
+    expect(byKind.expense).toMatchObject({ amount: "20.00", categoryName: "Food" });
+    expect(byKind.goal_withdrawal).toMatchObject({ amount: "10.00", goalId: laptop, goalName: "Laptop", reason: "Taxi" });
+    expect(byKind.fund_withdrawal).toMatchObject({ amount: "5.00", reason: "Meds", currency: "USD" });
+    expect(byKind.conversion).toMatchObject({ fromCurrency: "USD", fromAmount: "10.00", toCurrency: "ZiG", toAmount: "265.00", date: "2026-11-05" });
+    // "Add money" of 15 shows as one move, even though 10 of it repaid the withdrawal.
+    expect(byKind.goal_add).toMatchObject({ amount: "5.00", goalName: "Laptop" });
+    expect(byKind.fund_add).toMatchObject({ amount: "5.00", currency: "USD" });
+    expect(JSON.stringify(res.body)).not.toContain("userId");
+  });
+
+  it("doesn't list an income's own split separately", async () => {
+    const res = await me.get("/activity?from=2026-11-01");
+    expect(res.body.filter((i: { kind: string }) => i.kind === "goal_add" || i.kind === "fund_add")).toHaveLength(2);
+  });
+
+  it("filters by date, and shows nobody else's", async () => {
+    const res = await me.get("/activity?from=2026-11-03&to=2026-11-04");
+    expect(res.body.map((i: { kind: string }) => i.kind)).toEqual(["fund_withdrawal", "goal_withdrawal"]);
+    await as("neighbour").put("/me", { name: "Neighbour", baseCurrency: "USD" });
+    expect((await as("neighbour").get("/activity")).body).toEqual([]);
+    expect((await me.get("/activity?from=nope")).status).toBe(400);
+  });
+});
+
 describe("fixing mistakes: editing and deleting expenses, undoing income", () => {
   const me = as("fixer");
   let usd: string;

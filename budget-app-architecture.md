@@ -209,6 +209,7 @@ The REST API lives under `/api/v1`. Every route needs a Cognito JWT, validated b
 | DELETE | /income/:id | Undo an income: reverses its split exactly, only if nothing has built on it (409 otherwise) |
 | POST / GET | /expenses | Log and list spending |
 | GET / PATCH / DELETE | /expenses/:id | Fix or delete an expense; the wallet moves by the difference |
+| GET | /activity?from=&to= | Everything that moved money, newest first: income, expenses, goal and fund withdrawals, money added by hand, conversions |
 | GET / PUT | /emergency-fund | Read or set the target |
 | POST | /emergency-fund/contributions | Add spendable money to the fund by hand, up to its target |
 | POST | /emergency-fund/withdrawals | Take money out for an emergency; later income refills the fund first |
