@@ -1,0 +1,1 @@
+ALTER TABLE "goal_contributions" ALTER COLUMN "income_entry_id" DROP NOT NULL;

@@ -253,6 +253,69 @@ describe("income allocation end to end", () => {
   });
 });
 
+describe("adding money to a goal by hand", () => {
+  const me = as("topper");
+  let usd: string;
+  let bike: string;
+  let cap: string;
+  const add = (goalId: string, amount: string) => me.post(`/goals/${goalId}/contributions`, { amount });
+  const balance = async () => (await me.get("/me")).body.wallets.find((w: { id: string }) => w.id === usd).balance;
+
+  beforeAll(async () => {
+    usd = (await me.put("/me", { name: "Topper", baseCurrency: "USD" })).body.wallets.find((w: { currency: string }) => w.currency === "USD").id;
+    // 0% to goals, so income stays spendable and only "Add money" funds goals here.
+    await me.put("/allocation-rules", { essentialsAmount: "0", goalsSharePct: 0 });
+    bike = (await me.post("/goals", { name: "Bike", price: "300", currency: "USD", priorityWeight: 1 })).body.id;
+    cap = (await me.post("/goals", { name: "Cap", price: "20", currency: "USD", priorityWeight: 1 })).body.id;
+    await me.post("/income", { walletId: usd, amount: "500", sourceType: "salary", receivedOn: "2026-11-01" });
+  });
+
+  it("moves spendable money into the goal", async () => {
+    const res = await add(bike, "100");
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ repaid: "0.00", walletBalance: "400.00", achieved: false });
+    expect(res.body.goal).toMatchObject({ saved: "100.00", remaining: "200.00" });
+  });
+
+  it("never overfills a goal", async () => {
+    const res = await add(bike, "200.01");
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ error: "over_goal", message: "Only 200.00 USD more is needed for this goal" });
+  });
+
+  it("repays the goal's open withdrawal first, then contributes the rest", async () => {
+    await me.post(`/goals/${bike}/withdrawals`, { amount: "40", reason: "Taxi", withdrawnOn: "2026-11-02" });
+    expect(await balance()).toBe("440.00");
+    const res = await add(bike, "50");
+    expect(res.body.repaid).toBe("40.00");
+    expect(res.body.goal.saved).toBe("110.00"); // 100 - 40 withdrawn + 40 repaid + 10 new
+    expect(res.body.walletBalance).toBe("390.00");
+  });
+
+  it("refuses more than is spendable", async () => {
+    const food = (await me.post("/categories", { name: "Food", currency: "USD" })).body.id;
+    await me.post("/expenses", { walletId: usd, amount: "300", categoryId: food, spentOn: "2026-11-03" });
+    const res = await add(bike, "100"); // 190 still needed, but only 90 spendable
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ error: "insufficient_funds", message: "Only 90.00 USD is spendable in your USD wallet" });
+    expect(await balance()).toBe("90.00");
+  });
+
+  it("completes a goal, then refuses more", async () => {
+    const res = await add(cap, "20");
+    expect(res.body).toMatchObject({ achieved: true });
+    expect(res.body.goal).toMatchObject({ status: "achieved", saved: "20.00" });
+    expect((await add(cap, "1")).body.error).toBe("goal_complete");
+  });
+
+  it("can't touch someone else's goal or a malformed id", async () => {
+    expect((await as("stranger").post(`/goals/${bike}/contributions`, { amount: "1" })).status).toBe(409); // no profile
+    await as("stranger").put("/me", { name: "Stranger", baseCurrency: "USD" });
+    expect((await as("stranger").post(`/goals/${bike}/contributions`, { amount: "1" })).status).toBe(404);
+    expect((await add("not-a-uuid", "1")).status).toBe(404);
+  });
+});
+
 describe("currency conversion", () => {
   const me = as("converter");
   const wallet = async (c: string) => (await me.get("/me")).body.wallets.find((w: { currency: string }) => w.currency === c).balance;

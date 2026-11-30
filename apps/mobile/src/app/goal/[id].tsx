@@ -4,7 +4,7 @@ import { Stack, useLocalSearchParams } from "expo-router";
 import { amountSchema, isoDateSchema, money } from "@budget/shared";
 import { api } from "@/lib/api";
 import { cleanAmount, formatMoney, PRIORITIES, today } from "@/lib/format";
-import { useApiMutation, useGoals } from "@/lib/queries";
+import { useApiMutation, useGoals, useProfile } from "@/lib/queries";
 import type { Goal, GoalStatus } from "@/lib/types";
 import { Button, Card, Chips, ErrorText, Field, Loading, Muted, ProgressBar, Row, Screen, styles } from "@/ui/components";
 import { goalTimeline } from "@/ui/GoalCard";
@@ -37,8 +37,54 @@ export default function GoalDetail() {
       {/* Keyed on the saved values so the form resets after each save or refetch. */}
       <PlanCard key={`${goal.priorityWeight}|${goal.targetDate}|${goal.status}`} goal={goal} />
 
+      {goal.status !== "achieved" && money(goal.remaining).gt(0) && <AddMoneyCard goal={goal} />}
+
       {money(goal.saved).gt(0) && <WithdrawCard goalId={goal.id} saved={goal.saved} currency={goal.currency} />}
     </Screen>
+  );
+}
+
+/**
+ * Move spendable money into this goal by hand, e.g. money just converted from the other
+ * currency. Repays this goal's withdrawals first; never more than the goal still needs.
+ */
+function AddMoneyCard({ goal }: { goal: Goal }) {
+  const { data: profile } = useProfile();
+  const [amount, setAmount] = useState("");
+  const spendable = profile?.wallets.find((w) => w.currency === goal.currency)?.balance ?? "0.00";
+  const clean = cleanAmount(amount);
+  const isAmount = amountSchema.safeParse(clean).success;
+  const overGoal = isAmount && money(clean).gt(goal.remaining);
+  const overWallet = isAmount && money(clean).gt(spendable);
+  const valid = isAmount && !overGoal && !overWallet;
+
+  const add = useApiMutation(() => api(`/goals/${goal.id}/contributions`, { method: "POST", body: { amount: clean } }));
+
+  return (
+    <Card title="Add money">
+      <Muted>{`Move spendable money into this goal. You have ${formatMoney(spendable, goal.currency)} spendable in ${goal.currency}.`}</Muted>
+      <Field
+        label={`Amount (${goal.currency})`}
+        value={amount}
+        onChangeText={setAmount}
+        keyboardType="decimal-pad"
+        error={
+          overGoal
+            ? `Only ${formatMoney(goal.remaining, goal.currency)} more is needed for this goal.`
+            : overWallet
+              ? `That's more than the ${formatMoney(spendable, goal.currency)} you can spend.`
+              : null
+        }
+      />
+      <ErrorText error={add.error} />
+      <Button
+        title="Add to goal"
+        variant="secondary"
+        disabled={!valid}
+        loading={add.isPending}
+        onPress={() => add.mutate(undefined, { onSuccess: () => setAmount("") })}
+      />
+    </Card>
   );
 }
 

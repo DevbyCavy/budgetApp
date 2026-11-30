@@ -111,6 +111,11 @@ export const updateGoalSchema = z
   })
   .partial();
 
+/** POST /goals/:id/contributions: move spendable money into a goal by hand. */
+export const addToGoalSchema = z.object({
+  amount: amountSchema,
+});
+
 export const createWithdrawalSchema = z.object({
   amount: amountSchema,
   reason: z.string().min(1).max(500),

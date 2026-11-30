@@ -141,7 +141,8 @@ export const goals = pgTable("goals", {
 export const goalContributions = pgTable("goal_contributions", {
   id: id(),
   goalId: uuid("goal_id").notNull().references(() => goals.id, { onDelete: "cascade" }),
-  incomeEntryId: uuid("income_entry_id").notNull().references(() => incomeEntries.id),
+  /** The income this came from, or null when the user added spendable money by hand ("Add money"). */
+  incomeEntryId: uuid("income_entry_id").references(() => incomeEntries.id),
   amount: amount("amount").notNull(),
   createdAt: createdAt(),
 });
