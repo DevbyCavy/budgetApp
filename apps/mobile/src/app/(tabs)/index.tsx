@@ -45,12 +45,17 @@ export default function Home() {
               key={f.currency}
               title={`Emergency fund · ${f.currency}`}
               action={
-                f.saved !== "0.00" ? (
-                  <LinkButton
-                    title="Withdraw"
-                    onPress={() => router.push({ pathname: "/fund-withdraw", params: { currency: f.currency } })}
-                  />
-                ) : undefined
+                <View style={{ flexDirection: "row", gap: space.lg }}>
+                  {f.progressPct < 100 && (
+                    <LinkButton title="Add money" onPress={() => router.push({ pathname: "/fund-add", params: { currency: f.currency } })} />
+                  )}
+                  {f.saved !== "0.00" && (
+                    <LinkButton
+                      title="Withdraw"
+                      onPress={() => router.push({ pathname: "/fund-withdraw", params: { currency: f.currency } })}
+                    />
+                  )}
+                </View>
               }
             >
               <ProgressBar pct={f.progressPct} />

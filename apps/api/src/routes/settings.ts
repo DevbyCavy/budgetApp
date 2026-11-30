@@ -1,11 +1,21 @@
 import { Router } from "express";
 import { and, eq, gte, lt, sql } from "drizzle-orm";
-import { allocationRulesSchema, emergencyFundSchema, emergencyFundWithdrawalSchema, money, toAmountString, ZERO } from "@budget/shared";
+import {
+  addToFundSchema,
+  allocationRulesSchema,
+  emergencyFundSchema,
+  emergencyFundWithdrawalSchema,
+  max,
+  money,
+  toAmountString,
+  ZERO,
+} from "@budget/shared";
 import type { Db, Executor } from "../db/client";
 import {
   allocationRules,
   categories,
   emergencyFund,
+  emergencyFundContributions,
   emergencyFundWithdrawals,
   expenseEntries,
   incomeEntries,
@@ -15,6 +25,7 @@ import { monthStart, nextMonthStart, todayIn } from "../allocation";
 import { badRequest } from "../http/errors";
 import { fundSavedByCurrency } from "../services/fund";
 import { goalView, loadGoals } from "../services/goals";
+import { enqueueMessages } from "../services/outbox";
 
 async function loadFunds(db: Executor, userId: string) {
   const [targets, saved] = await Promise.all([
@@ -46,6 +57,49 @@ export function emergencyFundRouter(db: Db) {
       .values({ userId: req.user!.id, ...body })
       .onConflictDoUpdate({ target: [emergencyFund.userId, emergencyFund.currency], set: { targetAmount: body.targetAmount } });
     res.json(await loadFunds(db, req.user!.id));
+  });
+
+  // "Add money": move spendable money into the fund by hand, e.g. after converting currency. Same
+  // rules as income's top-up: the fund needs a target, and never holds more than it.
+  r.post("/contributions", async (req, res) => {
+    const body = addToFundSchema.parse(req.body);
+    const user = req.user!;
+    const amount = money(body.amount);
+    const result = await db.transaction(async (tx) => {
+      // Lock the wallet first, the same order as income allocation, so the saved amount can't move.
+      const [wallet] = await tx
+        .select()
+        .from(wallets)
+        .where(and(eq(wallets.userId, user.id), eq(wallets.currency, body.currency)))
+        .for("update");
+      const [fund] = await tx
+        .select()
+        .from(emergencyFund)
+        .where(and(eq(emergencyFund.userId, user.id), eq(emergencyFund.currency, body.currency)));
+      if (!fund) throw badRequest("no_fund", `Set a ${body.currency} emergency fund target first`);
+      const saved = (await fundSavedByCurrency(tx, user.id, body.currency)).get(body.currency) ?? ZERO;
+      const shortfall = max(ZERO, money(fund.targetAmount).minus(saved));
+      if (shortfall.lte(0)) throw badRequest("fund_full", `Your ${body.currency} emergency fund is already full`);
+      if (amount.gt(shortfall)) {
+        throw badRequest("over_target", `Only ${toAmountString(shortfall)} ${body.currency} more fills your emergency fund`);
+      }
+      if (!wallet || amount.gt(wallet.balance)) {
+        const spendable = toAmountString(max(ZERO, money(wallet?.balance ?? 0)));
+        throw badRequest("insufficient_funds", `Only ${spendable} ${body.currency} is spendable in your ${body.currency} wallet`);
+      }
+
+      await tx.insert(emergencyFundContributions).values({ userId: user.id, currency: body.currency, incomeEntryId: null, amount: body.amount });
+      const [updated] = await tx
+        .update(wallets)
+        .set({ balance: sql`${wallets.balance} - ${body.amount}` })
+        .where(eq(wallets.id, wallet.id))
+        .returning();
+      const filled = amount.eq(shortfall);
+      if (filled) await enqueueMessages(tx, user, [{ template: "emergency_fund_full", payload: { currency: body.currency } }]);
+      const after = (await loadFunds(tx, user.id)).find((f) => f.currency === body.currency) ?? null;
+      return { fund: after, walletBalance: updated!.balance, filled };
+    });
+    res.status(201).json(result);
   });
 
   // Take money out of the fund for an emergency (decided 2026-11-30). It goes to the wallet as

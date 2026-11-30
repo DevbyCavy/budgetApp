@@ -127,6 +127,12 @@ export const emergencyFundSchema = z.object({
   targetAmount: amountSchema,
 });
 
+/** POST /emergency-fund/contributions: move spendable money into the fund by hand. */
+export const addToFundSchema = z.object({
+  currency: currencySchema,
+  amount: amountSchema,
+});
+
 export const emergencyFundWithdrawalSchema = z.object({
   currency: currencySchema,
   amount: amountSchema,

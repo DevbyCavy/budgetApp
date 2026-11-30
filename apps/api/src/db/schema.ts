@@ -96,14 +96,15 @@ export const emergencyFund = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.currency] })],
 );
 
-// Saved amount = sum of contributions, derived like goals and never stored.
+// Saved amount = contributions - withdrawals (services/fund.ts), derived like goals and never stored.
 export const emergencyFundContributions = pgTable(
   "emergency_fund_contributions",
   {
     id: id(),
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     currency: currencyEnum("currency").notNull(),
-    incomeEntryId: uuid("income_entry_id").notNull().references(() => incomeEntries.id, { onDelete: "cascade" }),
+    /** The income this came from, or null when the user added spendable money by hand ("Add money"). */
+    incomeEntryId: uuid("income_entry_id").references(() => incomeEntries.id, { onDelete: "cascade" }),
     amount: amount("amount").notNull(),
     createdAt: createdAt(),
   },

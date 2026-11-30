@@ -1,0 +1,1 @@
+ALTER TABLE "emergency_fund_contributions" ALTER COLUMN "income_entry_id" DROP NOT NULL;

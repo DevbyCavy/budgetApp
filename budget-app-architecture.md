@@ -140,7 +140,7 @@ Every amount is stored with its own currency and converted only when the user as
 | expense_entries | id, user_id, wallet_id, amount, category_id, spent_on, note | Spending, logged in two taps |
 | categories | id, user_id, name, monthly_limit, currency | Rent, food, transport, and so on |
 | emergency_fund | user_id, currency, target_amount | Goal zero, always funded first |
-| emergency_fund_contributions | id, user_id, currency, income_entry_id, amount, created_at | Money put into the fund; saved = contributions − withdrawals, derived like goals |
+| emergency_fund_contributions | id, user_id, currency, income_entry_id (nullable), amount, created_at | Money put into the fund (null income when added by hand); saved = contributions − withdrawals, derived like goals |
 | emergency_fund_withdrawals | id, user_id, currency, amount, reason, withdrawn_on, created_at | Emergency dips from the fund; refilled by later income before goals |
 | goals | id, user_id, name, price, currency, priority_weight, target_date (nullable), status (active / paused / achieved) | The wishlist |
 | goal_contributions | id, goal_id, income_entry_id (nullable), amount, created_at | Every allocation, traceable to its income; null when added by hand ("Add money") |
@@ -207,6 +207,7 @@ The REST API lives under `/api/v1`. Every route needs a Cognito JWT, validated b
 | GET | /income?from=&to= | Income history |
 | POST / GET | /expenses | Log and list spending |
 | GET / PUT | /emergency-fund | Read or set the target |
+| POST | /emergency-fund/contributions | Add spendable money to the fund by hand, up to its target |
 | POST | /emergency-fund/withdrawals | Take money out for an emergency; later income refills the fund first |
 | POST | /wallets/convert | Move spendable money between USD and ZiG at a rate the user typed |
 | GET | /wallets/conversions | Past conversions, newest first (`?limit=1` pre-fills the rate) |
@@ -290,7 +291,7 @@ The iOS app is built and shipped entirely from the PC using Expo's cloud service
 - [x] Expenses and category limits: every expense comes out of the one spendable balance. A category's monthly limit is a soft budget: an expense that crosses it is saved, and `POST /expenses` returns the category's `budget` (spent vs limit, `overLimit`) so the app warns. *(Decided 2026-11-30.)*
 - [x] Exchange rates: typed in by the user when converting, because ZiG's official and street rates can differ and only the user knows the rate they got. The last rate used is pre-filled. The rate is always "1 USD = X ZiG", converted amounts are rounded down to the cent, and only spendable money moves; each conversion is recorded in `currency_conversions`. *(Decided 2026-11-30.)*
 - [x] Moving spendable money into a goal by hand (e.g. after a conversion): "Add money" on a goal, `POST /goals/:id/contributions`. Same rules as an income's share: it repays that goal's open withdrawals first, can't exceed what the goal still needs or what's spendable, and marks the goal achieved when complete. The contribution has no `income_entry_id`. *(Decided 2026-11-30.)*
-- [ ] The same for the emergency fund (adding spendable money to it by hand)? Not built; income tops it up first anyway.
+- [x] The same for the emergency fund: "Add money" on the fund card, `POST /emergency-fund/contributions`. The fund needs a target, never goes past it, and the amount can't exceed what's spendable; filling it queues `emergency_fund_full`. The contribution has no `income_entry_id`. *(Decided 2026-11-30.)*
 - [x] Recurring income: stays manual, since only logged money is real. The app offers a one-tap "Log salary again" that pre-fills the last salary; a payday WhatsApp reminder can follow. The app finds it with `GET /income?sourceType=salary&limit=1`. *(Decided 2026-11-30.)*
 - [x] Goals share: one fixed percentage for all income. Revisit if users ask for a separate side-money share. *(Decided 2026-11-30.)*
 - [ ] Business model for franchising: one-off price, subscription, or freemium?

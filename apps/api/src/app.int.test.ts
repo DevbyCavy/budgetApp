@@ -362,6 +362,51 @@ describe("currency conversion", () => {
   });
 });
 
+describe("adding money to the emergency fund by hand", () => {
+  const me = as("saver");
+  let usd: string;
+  const add = (amount: string) => me.post("/emergency-fund/contributions", { currency: "USD", amount });
+
+  beforeAll(async () => {
+    usd = (await me.put("/me", { name: "Saver", baseCurrency: "USD" })).body.wallets.find((w: { currency: string }) => w.currency === "USD").id;
+    await me.put("/allocation-rules", { essentialsAmount: "0", goalsSharePct: 0 });
+    // No fund target yet, so all 300 stays spendable.
+    await me.post("/income", { walletId: usd, amount: "300", sourceType: "salary", receivedOn: "2026-11-01" });
+  });
+
+  it("needs a target first", async () => {
+    const res = await add("10");
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ error: "no_fund", message: "Set a USD emergency fund target first" });
+  });
+
+  it("never goes past the target", async () => {
+    await me.put("/emergency-fund", { currency: "USD", targetAmount: "100" });
+    const res = await add("100.01");
+    expect(res.body).toMatchObject({ error: "over_target", message: "Only 100.00 USD more fills your emergency fund" });
+  });
+
+  it("moves spendable money into the fund, and says when it's full", async () => {
+    const first = await add("60");
+    expect(first.status).toBe(201);
+    expect(first.body).toMatchObject({ walletBalance: "240.00", filled: false });
+    expect(first.body.fund).toMatchObject({ saved: "60.00", progressPct: 60 });
+
+    const last = await add("40");
+    expect(last.body).toMatchObject({ walletBalance: "200.00", filled: true });
+    expect(last.body.fund).toMatchObject({ saved: "100.00", progressPct: 100 });
+    expect((await add("1")).body.error).toBe("fund_full");
+  });
+
+  it("refuses more than is spendable", async () => {
+    await me.post("/emergency-fund/withdrawals", { currency: "USD", amount: "100", reason: "Rent", withdrawnOn: "2026-11-02" });
+    const food = (await me.post("/categories", { name: "Food", currency: "USD" })).body.id;
+    await me.post("/expenses", { walletId: usd, amount: "260", categoryId: food, spentOn: "2026-11-03" }); // 300 - 260 = 40 left
+    const res = await add("50");
+    expect(res.body).toMatchObject({ error: "insufficient_funds", message: "Only 40.00 USD is spendable in your USD wallet" });
+  });
+});
+
 describe("emergency fund withdrawals", () => {
   const me = as("dipper");
   let usd: string;
