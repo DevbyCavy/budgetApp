@@ -1,6 +1,7 @@
 import { App, CfnOutput, Tags } from "aws-cdk-lib";
 import { ApiStack } from "../lib/api-stack";
 import { AuthStack } from "../lib/auth-stack";
+import { CiStack } from "../lib/ci-stack";
 import { getConfig } from "../lib/config";
 import { DataStack } from "../lib/data-stack";
 import { NetworkStack } from "../lib/network-stack";
@@ -37,6 +38,9 @@ new ApiStack(app, `${prefix}-Api`, {
   issuerUrl: auth.issuerUrl,
   appClientId: auth.appClient.userPoolClientId,
 });
+
+// GitHub Actions deploy role (OIDC). Real AWS only, and deployed by hand: see lib/ci-stack.ts.
+if (config.githubRepo) new CiStack(app, `BudgetCi-${config.name}`, { env, config });
 
 // Tags show up in the AWS console and on the bill, so costs can be split per environment.
 Tags.of(app).add("project", "budget-app");

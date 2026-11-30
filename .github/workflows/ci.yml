@@ -1,0 +1,174 @@
+# CI/CD for the whole monorepo (roadmap step 3).
+#
+#   every push and PR:  check ─┬─ integration (API tests on real Postgres)
+#                              └─ floci-e2e   (deploy the CDK app to Floci, migrate, smoke test)
+#   push to main, once AWS is set up:  deploy-staging ──► deploy-prod (waits for approval)
+#
+# The deploy jobs are switched off until there's a real AWS account: they only run when the
+# repository variable AWS_DEPLOY_ENABLED is "true". See infra/README.md, "Deploying from GitHub".
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch or PR cancels the older run. Deploys are never cancelled
+# halfway (see their own concurrency groups).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Least privilege for the GITHUB_TOKEN; jobs that need more ask for it.
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+
+jobs:
+  check:
+    name: Typecheck, unit tests, lint, synth
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4 # version comes from "packageManager" in package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: Lint mobile app
+        working-directory: apps/mobile
+        run: npx eslint .
+      # Builds the staging CloudFormation templates and bundles the Lambdas, without AWS.
+      # Catches CDK errors before anyone tries a real deploy.
+      - run: pnpm infra:synth
+
+  integration:
+    name: API integration tests
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      db:
+        image: postgres:16.6-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: budget
+        ports: ["5433:5432"] # same port as the local Docker database
+        options: >-
+          --health-cmd "pg_isready -U postgres -d budget"
+          --health-interval 2s --health-timeout 3s --health-retries 15
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5433/budget
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:migrate
+      - run: pnpm test:int
+
+  floci-e2e:
+    name: Deploy to Floci + smoke test
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm floci:up
+      # A fresh Floci every run, so CDK's bootstrap resources are created each time.
+      - run: pnpm infra:bootstrap
+      - run: pnpm infra:deploy
+      - run: pnpm infra:migrate
+      - run: pnpm infra:smoke
+      - name: Floci logs (on failure)
+        if: failure()
+        run: |
+          docker compose --profile cloud logs floci --tail 300
+          for c in $(docker ps -a --filter name=floci- --format '{{.Names}}'); do
+            echo "::group::$c"; docker logs --tail 100 "$c"; echo "::endgroup::"
+          done
+
+  deploy-staging:
+    name: Deploy to AWS staging
+    needs: [integration, floci-e2e]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: staging # must match the OIDC trust in infra/lib/ci-stack.ts
+    concurrency: { group: deploy-staging, cancel-in-progress: false }
+    permissions:
+      contents: read
+      id-token: write # lets the job request GitHub's OIDC token
+    env:
+      BUDGET_ENV: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-west-1
+      - name: cdk deploy
+        working-directory: infra
+        run: pnpm exec cdk deploy "Budget-staging-*" -c env=staging --require-approval never --outputs-file cdk-outputs.staging.json
+      - name: Migrate database
+        working-directory: infra
+        run: pnpm exec tsx scripts/migrate.ts
+      - name: Smoke test
+        working-directory: infra
+        run: pnpm exec tsx scripts/smoke.ts
+
+  deploy-prod:
+    name: Deploy to AWS production
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Add "Required reviewers" to this GitHub environment so prod waits for a human.
+    environment: prod
+    concurrency: { group: deploy-prod, cancel-in-progress: false }
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      BUDGET_ENV: prod
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-west-1
+      - name: cdk deploy
+        working-directory: infra
+        run: pnpm exec cdk deploy "Budget-prod-*" -c env=prod --require-approval never --outputs-file cdk-outputs.prod.json
+      - name: Migrate database
+        working-directory: infra
+        run: pnpm exec tsx scripts/migrate.ts
+      # No smoke test in prod: it would create real Cognito users.

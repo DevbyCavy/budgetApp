@@ -39,7 +39,11 @@ export interface EnvConfig {
   multiAz: boolean;
   /** Days of automated RDS backups to keep. */
   backupRetentionDays: number;
+  /** GitHub repo (owner/name) allowed to deploy here through OIDC; see lib/ci-stack.ts. */
+  githubRepo?: string;
 }
+
+const GITHUB_REPO = "DevbyCavy/budgetApp";
 
 const AZS_EU_WEST_1 = ["eu-west-1a", "eu-west-1b"];
 
@@ -69,6 +73,7 @@ const configs: Record<EnvName, EnvConfig> = {
     deletionProtection: false,
     multiAz: false,
     backupRetentionDays: 7,
+    githubRepo: GITHUB_REPO,
   },
   prod: {
     name: "prod",
@@ -81,6 +86,7 @@ const configs: Record<EnvName, EnvConfig> = {
     deletionProtection: true,
     multiAz: false,
     backupRetentionDays: 7,
+    githubRepo: GITHUB_REPO,
   },
 };
 

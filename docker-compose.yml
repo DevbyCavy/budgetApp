@@ -1,5 +1,9 @@
 # Local development database. Port 5433 because a native Windows PostgreSQL
 # service already listens on 5432 on this machine.
+# A fixed project name, so the network is always "budgetapp_default" (Floci's Lambda and RDS
+# containers join it by that name) whatever the checkout folder is called, e.g. in CI.
+name: budgetapp
+
 services:
   db:
     image: postgres:16.6-alpine

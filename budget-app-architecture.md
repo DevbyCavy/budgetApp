@@ -90,6 +90,7 @@ How the parts relate:
 /apps/api           Express app + Lambda handlers (api, outbox, sender)
 /packages/shared    Zod schemas, types, money helpers
 /infra              AWS CDK app
+/.github/workflows  CI (checks, integration tests, Floci end to end) and AWS deploys
 ```
 
 ## AWS deployment

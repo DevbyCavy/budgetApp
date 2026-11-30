@@ -84,8 +84,38 @@ Local-only settings, all in `lib/config.ts` or `docker-compose.yml`:
    alerts at US$5/15/25 first.
 2. Set up an IAM Identity Center user. Never use root. Then `aws configure sso`.
 3. Settle the region (open question in `budget-app-architecture.md`) and update `lib/config.ts`.
-4. `npx cdk bootstrap` then `npx cdk deploy --all -c env=staging` from `infra/`, with your SSO profile.
+4. `npx cdk bootstrap` then `npx cdk deploy "Budget-staging-*" -c env=staging` from `infra/`, with your SSO profile.
 5. Run the migrate and smoke scripts against staging. They read `cdk-outputs.<env>.json`.
+6. Set up deploys from GitHub (next section).
+
+## CI and deploying from GitHub
+
+`.github/workflows/ci.yml` runs on every push and pull request:
+
+| Job | What it proves |
+| --- | --- |
+| `check` | Typecheck, unit tests, mobile lint, and `infra:synth` (staging templates build, Lambdas bundle) |
+| `integration` | The API's integration tests pass on a real Postgres 16, after running the migrations |
+| `floci-e2e` | The whole stack deploys to a fresh Floci, migrates, and passes `infra:smoke` |
+
+Two more jobs, `deploy-staging` then `deploy-prod`, run on pushes to `main`. They're off until the
+repository variable `AWS_DEPLOY_ENABLED` is `true`.
+
+**No AWS keys are stored in GitHub.** The jobs use **OIDC**: GitHub hands each job a signed token
+saying which repo and environment it runs for, and AWS swaps it for credentials that last an hour.
+`lib/ci-stack.ts` creates the trust and a small role, `budget-<env>-github-deploy`, that only
+accepts tokens from this repo's matching GitHub environment. It can assume the CDK bootstrap roles
+(that's how `cdk deploy` works) and invoke the migrate Lambda, read the DB secret and manage smoke
+test users, all limited to resources tagged with its own `env`.
+
+To switch it on, per environment (staging first):
+
+1. As an admin, from `infra/`: `npx cdk deploy BudgetCi-staging -c env=staging`. Note the
+   `DeployRoleArn` output. CI never deploys this stack, so it can't widen its own permissions.
+2. In GitHub, under Settings → Environments, create `staging` and add the variable
+   `AWS_DEPLOY_ROLE_ARN` with that ARN. For `prod`, also add yourself under *Required reviewers*,
+   so production deploys wait for a click.
+3. Under Settings → Secrets and variables → Actions → Variables, add `AWS_DEPLOY_ENABLED` = `true`.
 
 ## Troubleshooting
 
