@@ -9,6 +9,7 @@ import {
   categories,
   emergencyFundContributions,
   emergencyFundWithdrawals,
+  currencyConversions,
   expenseEntries,
   goalContributions,
   goals,
@@ -252,6 +253,52 @@ describe("income allocation end to end", () => {
   });
 });
 
+describe("currency conversion", () => {
+  const me = as("converter");
+  const wallet = async (c: string) => (await me.get("/me")).body.wallets.find((w: { currency: string }) => w.currency === c).balance;
+  const convert = (fromCurrency: string, toCurrency: string, amount: string, zigPerUsd = "26.5") =>
+    me.post("/wallets/convert", { fromCurrency, toCurrency, amount, zigPerUsd, convertedOn: "2026-11-15" });
+
+  beforeAll(async () => {
+    const usd = (await me.put("/me", { name: "Converter", baseCurrency: "USD" })).body.wallets.find((w: { currency: string }) => w.currency === "USD").id;
+    await me.post("/income", { walletId: usd, amount: "300", sourceType: "salary", receivedOn: "2026-11-01" });
+  });
+
+  it("converts USD to ZiG at the typed rate", async () => {
+    const res = await convert("USD", "ZiG", "100");
+    expect(res.status).toBe(201);
+    expect(res.body.conversion).toMatchObject({ fromAmount: "100.00", toAmount: "2650.00", zigPerUsd: "26.50000000" });
+    expect(await wallet("USD")).toBe("200.00");
+    expect(await wallet("ZiG")).toBe("2650.00");
+  });
+
+  it("converts back at the same quoted rate, rounding down to the cent", async () => {
+    const res = await convert("ZiG", "USD", "100");
+    expect(res.body.conversion.toAmount).toBe("3.77"); // 100 / 26.5 = 3.7735...
+    expect(await wallet("ZiG")).toBe("2550.00");
+    expect(await wallet("USD")).toBe("203.77");
+  });
+
+  it("refuses more than is spendable, and amounts that convert to nothing", async () => {
+    const tooMuch = await convert("USD", "ZiG", "203.78");
+    expect(tooMuch.status).toBe(400);
+    expect(tooMuch.body.error).toBe("insufficient_funds");
+    const tiny = await convert("ZiG", "USD", "0.01");
+    expect(tiny.body.error).toBe("amount_too_small");
+    const same = await convert("USD", "USD", "1");
+    expect(same.status).toBe(400);
+    expect(await wallet("USD")).toBe("203.77");
+  });
+
+  it("returns the latest rate first, to pre-fill the next conversion", async () => {
+    await convert("USD", "ZiG", "1", "27.25");
+    const res = await me.get("/wallets/conversions?limit=1");
+    expect(res.body).toEqual([expect.objectContaining({ zigPerUsd: "27.25000000", fromCurrency: "USD" })]);
+    expect(res.body[0]).not.toHaveProperty("userId");
+    expect((await me.get("/wallets/conversions")).body).toHaveLength(3);
+  });
+});
+
 describe("emergency fund withdrawals", () => {
   const me = as("dipper");
   let usd: string;
@@ -316,6 +363,7 @@ describe("data export and account deletion", () => {
     await me.post("/expenses", { walletId: usd, amount: "20", categoryId: food, spentOn: "2026-11-03" });
     await me.post(`/goals/${goalId}/withdrawals`, { amount: "10", reason: "Bus fare", withdrawnOn: "2026-11-04" });
     await me.post("/emergency-fund/withdrawals", { currency: "USD", amount: "5", reason: "Pharmacy", withdrawnOn: "2026-11-05" });
+    await me.post("/wallets/convert", { fromCurrency: "USD", toCurrency: "ZiG", amount: "2", zigPerUsd: "26.5", convertedOn: "2026-11-06" });
     await other.put("/me", { name: "Stayer", baseCurrency: "USD" });
   });
 
@@ -338,6 +386,7 @@ describe("data export and account deletion", () => {
     expect(x.emergencyFund.targets).toEqual([{ currency: "USD", targetAmount: "200.00" }]);
     expect(x.emergencyFund.contributions).toEqual([expect.objectContaining({ amount: "200.00" })]);
     expect(x.emergencyFund.withdrawals).toEqual([expect.objectContaining({ amount: "5.00", reason: "Pharmacy" })]);
+    expect(x.currencyConversions).toEqual([expect.objectContaining({ fromAmount: "2.00", toAmount: "53.00" })]);
     expect(x.goals).toHaveLength(1);
     expect(x.goals[0]).toMatchObject({ name: "Bike", price: "300.00" });
     expect(x.goals[0].contributions.length).toBeGreaterThan(0);
@@ -366,8 +415,9 @@ describe("data export and account deletion", () => {
       db.select().from(goalWithdrawals).where(eq(goalWithdrawals.goalId, goalId)),
       db.select().from(messageOutbox).where(eq(messageOutbox.userId, uid)),
       db.select().from(emergencyFundWithdrawals).where(eq(emergencyFundWithdrawals.userId, uid)),
+      db.select().from(currencyConversions).where(eq(currencyConversions.userId, uid)),
     ]);
-    expect(left.map((rows) => rows.length)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(left.map((rows) => rows.length)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 
     expect((await other.get("/me")).body.name).toBe("Stayer");
   });

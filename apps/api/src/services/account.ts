@@ -6,6 +6,7 @@ import {
   emergencyFund,
   emergencyFundContributions,
   emergencyFundWithdrawals,
+  currencyConversions,
   expenseEntries,
   goalContributions,
   goals,
@@ -41,6 +42,7 @@ export async function exportUserData(db: Db, user: User) {
     funds,
     fundContributions,
     fundWithdrawals,
+    conversions,
     userGoals,
     rules,
     outbox,
@@ -53,6 +55,7 @@ export async function exportUserData(db: Db, user: User) {
     db.select().from(emergencyFund).where(eq(emergencyFund.userId, uid)),
     db.select().from(emergencyFundContributions).where(eq(emergencyFundContributions.userId, uid)).orderBy(asc(emergencyFundContributions.createdAt)),
     db.select().from(emergencyFundWithdrawals).where(eq(emergencyFundWithdrawals.userId, uid)).orderBy(asc(emergencyFundWithdrawals.withdrawnOn)),
+    db.select().from(currencyConversions).where(eq(currencyConversions.userId, uid)).orderBy(asc(currencyConversions.createdAt)),
     db.select().from(goals).where(eq(goals.userId, uid)).orderBy(asc(goals.createdAt)),
     db.select().from(allocationRules).where(eq(allocationRules.userId, uid)),
     db.select().from(messageOutbox).where(eq(messageOutbox.userId, uid)).orderBy(asc(messageOutbox.createdAt)),
@@ -92,6 +95,7 @@ export async function exportUserData(db: Db, user: User) {
       contributions: contributions.filter((c) => c.goalId === g.id).map(({ goalId: _goalId, ...c }) => c),
       withdrawals: withdrawals.filter((w) => w.goalId === g.id).map(({ goalId: _goalId, ...w }) => w),
     })),
+    currencyConversions: own(conversions),
     whatsapp: { queued: own(outbox), sent: own(notifications) },
   };
 }

@@ -31,6 +31,16 @@ export function max(a: Money, b: Money): Money {
   return Decimal.max(a, b);
 }
 
+/**
+ * Converts between USD and ZiG at a rate quoted as "1 USD = zigPerUsd ZiG", which is how the
+ * rate is quoted in both directions. The result is rounded down to the cent, so converting
+ * never creates money. Shared by the API (which records it) and the app (which previews it).
+ */
+export function convertAmount(amount: Money, from: Currency, to: Currency, zigPerUsd: Money): Money {
+  if (from === to) return amount;
+  return floorCents(from === "USD" ? amount.times(zigPerUsd) : amount.div(zigPerUsd));
+}
+
 export function sum(values: Money[]): Money {
   return values.reduce((acc, v) => acc.plus(v), ZERO);
 }

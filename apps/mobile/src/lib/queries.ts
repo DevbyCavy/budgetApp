@@ -39,6 +39,13 @@ export type ActivityItem =
   | ({ kind: "income"; date: string } & IncomeEntry)
   | ({ kind: "expense"; date: string } & ExpenseEntry);
 
+/** The most recent currency conversion, whose rate pre-fills the next one (null if none yet). */
+export const useLastConversion = () =>
+  useQuery({
+    queryKey: ["last-conversion"],
+    queryFn: async () => (await api<{ zigPerUsd: string }[]>("/wallets/conversions?limit=1"))[0] ?? null,
+  });
+
 /** The most recent salary, for "Log salary again" (null if none logged yet). */
 export const useLastSalary = () =>
   useQuery({

@@ -30,7 +30,7 @@ export default function Home() {
 
       {d && (
         <>
-          <Card title="Free to spend">
+          <Card title="Free to spend" action={<LinkButton title="Convert" onPress={() => router.push("/convert")} />}>
             {d.wallets
               .filter((w) => w.currency === profile?.baseCurrency || w.balance !== "0.00")
               .map((w) => (

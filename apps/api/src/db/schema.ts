@@ -170,6 +170,25 @@ export const exchangeRates = pgTable("exchange_rates", {
   fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// Money moved between a user's wallets at a rate they typed in (decided 2026-11-30: ZiG's
+// official and street rates differ, and only the user knows what they got). The rate is always
+// "1 USD = zig_per_usd ZiG", whichever way the money went. The latest one pre-fills the next.
+export const currencyConversions = pgTable(
+  "currency_conversions",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    fromCurrency: currencyEnum("from_currency").notNull(),
+    toCurrency: currencyEnum("to_currency").notNull(),
+    fromAmount: amount("from_amount").notNull(),
+    toAmount: amount("to_amount").notNull(),
+    zigPerUsd: numeric("zig_per_usd", { precision: 18, scale: 8 }).notNull(),
+    convertedOn: date("converted_on").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("conversion_user_created_idx").on(t.userId, t.createdAt)],
+);
+
 export const messageOutbox = pgTable(
   "message_outbox",
   {

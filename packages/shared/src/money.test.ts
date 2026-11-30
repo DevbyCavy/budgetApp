@@ -1,7 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { isoDateSchema } from "./schemas";
-import { floorCents, money, toAmountString } from "./money";
-import { amountSchema } from "./schemas";
+import { convertAmount, floorCents, money, toAmountString } from "./money";
+import { amountSchema, convertSchema, isoDateSchema } from "./schemas";
+
+describe("convertAmount", () => {
+  const rate = money("26.5"); // 1 USD = 26.5 ZiG
+
+  it("multiplies USD into ZiG and divides ZiG into USD, at the same quoted rate", () => {
+    expect(toAmountString(convertAmount(money("100"), "USD", "ZiG", rate))).toBe("2650.00");
+    expect(toAmountString(convertAmount(money("2650"), "ZiG", "USD", rate))).toBe("100.00");
+  });
+
+  it("rounds down to the cent, so a conversion never creates money", () => {
+    // 100 / 26.5 = 3.7735...
+    expect(toAmountString(convertAmount(money("100"), "ZiG", "USD", rate))).toBe("3.77");
+    expect(toAmountString(convertAmount(money("0.01"), "ZiG", "USD", rate))).toBe("0.00");
+    expect(toAmountString(convertAmount(money("1.99"), "USD", "ZiG", money("0.333")))).toBe("0.66");
+  });
+});
+
+describe("convertSchema", () => {
+  const ok = { fromCurrency: "USD", toCurrency: "ZiG", amount: "10", zigPerUsd: "26.5", convertedOn: "2026-11-30" };
+  it("accepts a normal conversion", () => expect(convertSchema.safeParse(ok).success).toBe(true));
+  it("rejects same-currency, zero or malformed rates", () => {
+    expect(convertSchema.safeParse({ ...ok, toCurrency: "USD" }).success).toBe(false);
+    expect(convertSchema.safeParse({ ...ok, zigPerUsd: "0" }).success).toBe(false);
+    expect(convertSchema.safeParse({ ...ok, zigPerUsd: "-2" }).success).toBe(false);
+    expect(convertSchema.safeParse({ ...ok, zigPerUsd: "1.123456789" }).success).toBe(false);
+  });
+});
 
 describe("money helpers", () => {
   it("avoids float error", () => {

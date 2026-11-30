@@ -50,6 +50,23 @@ export const dateRangeSchema = z.object({
   to: isoDateSchema.optional(),
 });
 
+/** An exchange rate as "1 USD = this many ZiG": positive, up to 8 decimals. */
+export const zigPerUsdSchema = z
+  .string()
+  .regex(/^\d{1,9}(\.\d{1,8})?$/, "Rate must be a number like 26.5")
+  .refine((v) => Number(v) > 0, "Rate must be greater than zero");
+
+/** POST /wallets/convert: move spendable money between wallets at a rate the user typed in. */
+export const convertSchema = z
+  .object({
+    fromCurrency: currencySchema,
+    toCurrency: currencySchema,
+    amount: amountSchema,
+    zigPerUsd: zigPerUsdSchema,
+    convertedOn: isoDateSchema,
+  })
+  .refine((c) => c.fromCurrency !== c.toCurrency, { message: "Pick two different currencies", path: ["toCurrency"] });
+
 /** GET /income filters, e.g. `?sourceType=salary&limit=1` for the most recent salary. */
 export const incomeQuerySchema = dateRangeSchema.extend({
   sourceType: sourceTypeSchema.optional(),

@@ -6,6 +6,7 @@ import { meRouter } from "./routes/me";
 import { goalsRouter } from "./routes/goals";
 import { categoriesRouter, expensesRouter, incomeRouter } from "./routes/money";
 import { allocationRulesRouter, dashboardRouter, emergencyFundRouter } from "./routes/settings";
+import { walletsRouter } from "./routes/wallets";
 
 /** Largest request body accepted, in bytes. The app never sends more than a few hundred. */
 export const MAX_BODY_BYTES = 100 * 1024;
@@ -35,6 +36,7 @@ export function createApp({ db, devAuth = false }: AppOptions) {
   api.use("/emergency-fund", emergencyFundRouter(db));
   api.use("/allocation-rules", allocationRulesRouter(db));
   api.use("/dashboard", dashboardRouter(db));
+  api.use("/wallets", walletsRouter(db));
 
   app.use("/api/v1", api);
   app.use((_req, res) => {
