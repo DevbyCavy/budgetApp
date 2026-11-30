@@ -9,7 +9,21 @@ export const amountSchema = z
   .refine((v) => Number(v) > 0, "Amount must be greater than zero");
 
 export const currencySchema = z.enum(CURRENCIES);
-export const isoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
+/** True for a real calendar date in YYYY-MM-DD (so not 2026-02-30 or 2026-13-01). */
+export function isRealDate(value: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1 && date.getUTCDate() === d && y >= 1900 && y <= 2999;
+}
+
+// Checked here, not just by Postgres: an impossible date used to reach the database and fail as
+// a 500 error (logging the request's values on the way).
+export const isoDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD")
+  .refine(isRealDate, "That date doesn't exist");
 
 export const sourceTypeSchema = z.enum(["salary", "incentive", "side_deal", "other"]);
 export const goalStatusSchema = z.enum(["active", "paused", "achieved"]);

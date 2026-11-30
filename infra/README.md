@@ -115,6 +115,10 @@ To switch it on, per environment (staging first):
 2. In GitHub, under Settings → Environments, create `staging` and add the variable
    `AWS_DEPLOY_ROLE_ARN` with that ARN. For `prod`, also add yourself under *Required reviewers*,
    so production deploys wait for a click.
+   - In both environments, set **Deployment branches and tags** to *Selected branches* → `main`.
+     This matters: the role trusts any job that declares `environment: staging`, and GitHub only
+     checks the branch if you set this. Without it, anyone who can push a branch could edit the
+     workflow on that branch and deploy from it.
 3. Under Settings → Secrets and variables → Actions → Variables, add `AWS_DEPLOY_ENABLED` = `true`.
 
 ## Troubleshooting

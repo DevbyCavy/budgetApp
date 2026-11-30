@@ -12,6 +12,8 @@ declare global {
       /** Cognito `sub` of the caller. */
       sub?: string;
       user?: User;
+      /** Set by the Lambda handler when the raw body is over MAX_BODY_BYTES. */
+      bodyTooLarge?: boolean;
       /** The raw API Gateway event, attached by the Lambda handler. */
       lambdaEvent?: { requestContext?: { authorizer?: { jwt?: { claims?: Record<string, unknown> } } } };
     }

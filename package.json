@@ -18,5 +18,10 @@
     "infra:smoke": "pnpm --filter @budget/infra smoke:local",
     "infra:destroy": "pnpm --filter @budget/infra destroy:local",
     "infra:mobile-env": "pnpm --filter @budget/infra mobile-env"
+  },
+  "pnpm": {
+    "overrides": {
+      "body-parser@<2.4.0": "2.4.0"
+    }
   }
 }

@@ -187,6 +187,13 @@ describe("income allocation end to end", () => {
     expect(list.body).toEqual([expect.objectContaining({ amount: "45.50", categoryName: "Food", currency: "USD" })]);
   });
 
+  it("rejects an impossible date with a 400 instead of a database error", async () => {
+    const res = await me.post("/income", { walletId: usd, amount: "10", sourceType: "salary", receivedOn: "2026-02-31" });
+    expect(res.status).toBe(400);
+    expect(res.body.issues[0].message).toBe("That date doesn't exist");
+    expect((await me.get("/income?from=2026-13-01")).status).toBe(400);
+  });
+
   it("lists income with a date filter", async () => {
     const res = await me.get("/income?from=2026-10-01&to=2026-10-31");
     expect(res.body.map((i: { amount: string }) => i.amount)).toEqual(["250.00", "400.00", "1000.00"]);

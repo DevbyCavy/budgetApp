@@ -5,7 +5,7 @@ import { api } from "./api";
 /**
  * "Export my data": fetches everything the API stores about the user, saves it as a JSON file
  * in the app's cache, and opens the share sheet so they can save it to Files, AirDrop or email it.
- * The cache copy is overwritten on the next export; iOS may also clear it.
+ * The file holds all their financial data, so it's deleted as soon as the share sheet closes.
  */
 export async function exportMyData(): Promise<void> {
   const data = await api<unknown>("/me/export");
@@ -13,6 +13,15 @@ export async function exportMyData(): Promise<void> {
   file.create({ overwrite: true });
   await file.write(JSON.stringify(data, null, 2));
 
-  if (!(await Sharing.isAvailableAsync())) throw new Error("Sharing isn't available on this device");
-  await Sharing.shareAsync(file.uri, { mimeType: "application/json", UTI: "public.json", dialogTitle: "Export my data" });
+  try {
+    if (!(await Sharing.isAvailableAsync())) throw new Error("Sharing isn't available on this device");
+    // Resolves once the share sheet is dismissed, after the chosen app has copied the file.
+    await Sharing.shareAsync(file.uri, { mimeType: "application/json", UTI: "public.json", dialogTitle: "Export my data" });
+  } finally {
+    try {
+      if (file.exists) file.delete();
+    } catch {
+      // Best effort: iOS clears the cache folder eventually anyway.
+    }
+  }
 }

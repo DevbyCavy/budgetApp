@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { safeErrorLog } from "./http/errors";
 import { handler } from "./lambda";
 
 // Runs the real Lambda handler with an API Gateway HTTP API (payload v2) event. No database is
@@ -46,9 +47,35 @@ describe("api Lambda handler", () => {
     expect(res.status).toBe(400);
   });
 
+  it("answers 413 to a body over 100 KB, without parsing it", async () => {
+    const big = JSON.stringify({ name: "x".repeat(110 * 1024), baseCurrency: "USD" });
+    const res = await invoke(event(big));
+    expect(res.status).toBe(413);
+    expect((res.json as { error?: string }).error).toBe("payload_too_large");
+  });
+
   it("rejects requests without a token's sub claim", async () => {
     const ev = event(invalidProfile);
     ev.requestContext.authorizer.jwt.claims = {} as never;
     expect((await invoke(ev)).status).toBe(401);
+  });
+});
+
+describe("safeErrorLog", () => {
+  it("keeps what failed and where, but not the values in the message", () => {
+    const err = Object.assign(new Error('invalid input syntax for type date: "2026-02-31" (note: rent for flat 4)'), {
+      code: "22007",
+      table: "income_entries",
+    });
+    const log = safeErrorLog(err, { method: "POST", baseUrl: "/api/v1/income", route: { path: "/" } });
+    expect(log).toMatchObject({ route: "POST /api/v1/income/", name: "Error", code: "22007", table: "income_entries" });
+    expect(JSON.stringify(log)).not.toContain("2026-02-31");
+    expect(JSON.stringify(log)).not.toContain("rent for flat");
+    expect(log.stack).toContain("at ");
+  });
+
+  it("copes with non-Error values", () => {
+    expect(safeErrorLog("boom", { method: "GET" })).toMatchObject({ route: "GET " });
+    expect(safeErrorLog(undefined, { method: "GET" }).name).toBeUndefined();
   });
 });

@@ -1,6 +1,6 @@
 // Entry point for the `api` Lambda behind API Gateway (HTTP API with a Cognito JWT authorizer).
 import serverless from "serverless-http";
-import { createApp } from "./app";
+import { createApp, MAX_BODY_BYTES } from "./app";
 import { createDb } from "./db/client";
 
 const { db } = createDb();
@@ -11,8 +11,18 @@ const { db } = createDb();
  * body would reach the routes as raw bytes. Parse JSON here instead. Malformed JSON becomes an
  * empty body, which the route's Zod validation then rejects with a 400.
  */
-export function parseJsonBody(req: { body?: unknown; headers: Record<string, string | string[] | undefined> }) {
+export function parseJsonBody(req: {
+  body?: unknown;
+  bodyTooLarge?: boolean;
+  headers: Record<string, string | string[] | undefined>;
+}) {
   if (!Buffer.isBuffer(req.body)) return;
+  if (req.body.length > MAX_BODY_BYTES) {
+    // Don't even decode it; the app answers 413.
+    req.body = undefined;
+    req.bodyTooLarge = true;
+    return;
+  }
   const raw = req.body.toString("utf8");
   const type = String(req.headers["content-type"] ?? "");
   req.body = undefined;

@@ -44,7 +44,9 @@ export class CiStack extends Stack {
         StringEquals: {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
           // Only jobs that declare `environment: <env>`. GitHub environments can require a
-          // reviewer's approval, which is how prod deploys get a human gate.
+          // reviewer's approval, which is how prod deploys get a human gate. The token doesn't
+          // say which branch, so restrict each environment's deployment branches to `main` in
+          // GitHub too (infra/README.md), or any pushed branch could deploy.
           "token.actions.githubusercontent.com:sub": `repo:${config.githubRepo}:environment:${config.name}`,
         },
       }),

@@ -38,6 +38,12 @@ interface Session {
 
 const DEV_KEY = "dev-user-id";
 const REFRESH_KEY = "cognito-refresh-token";
+/**
+ * Keychain protection for the refresh token: readable only while the phone is unlocked, and never
+ * copied to another device through a backup or iCloud Keychain. (SecureStore's default is "when
+ * unlocked", which does travel with encrypted backups.)
+ */
+const KEYCHAIN = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 /** Refresh this long before the access token expires, so a request never goes out with a dead one. */
 const REFRESH_MARGIN_MS = 60_000;
 
@@ -121,6 +127,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (!refreshToken || !COGNITO) return setStatus("signedOut");
       try {
         tokens.current = await refresh(COGNITO, refreshToken);
+        // Re-save with the current Keychain setting; this moves tokens stored by older builds onto it.
+        await SecureStore.setItemAsync(REFRESH_KEY, refreshToken, KEYCHAIN).catch(() => {});
         setUserLabel(emailOf(tokens.current));
         setStatus("signedIn");
       } catch (e) {
@@ -146,7 +154,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(async (email: string, password: string) => {
     if (!COGNITO) throw new AuthError("not_configured", "Cognito isn't configured");
     const t = await cognitoSignIn(COGNITO, email, password);
-    if (t.refreshToken) await SecureStore.setItemAsync(REFRESH_KEY, t.refreshToken);
+    if (t.refreshToken) await SecureStore.setItemAsync(REFRESH_KEY, t.refreshToken, KEYCHAIN);
     tokens.current = t;
     setUserLabel(emailOf(t) ?? email);
     setStatus("signedIn");

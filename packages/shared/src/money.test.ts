@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isoDateSchema } from "./schemas";
 import { floorCents, money, toAmountString } from "./money";
 import { amountSchema } from "./schemas";
 
@@ -22,5 +23,17 @@ describe("amountSchema", () => {
     expect(amountSchema.safeParse("0").success).toBe(false);
     expect(amountSchema.safeParse("-5").success).toBe(false);
     expect(amountSchema.safeParse("1.234").success).toBe(false);
+  });
+});
+
+describe("isoDateSchema", () => {
+  it("accepts real dates, including 29 February in a leap year", () => {
+    for (const d of ["2026-11-30", "2028-02-29", "2026-12-31", "2026-01-01"]) expect(isoDateSchema.safeParse(d).success).toBe(true);
+  });
+
+  it("rejects dates that don't exist or are out of range", () => {
+    for (const d of ["2026-02-29", "2026-02-31", "2026-13-01", "2026-00-10", "2026-04-31", "0000-01-01", "2026-1-5", "yesterday"]) {
+      expect(isoDateSchema.safeParse(d).success).toBe(false);
+    }
   });
 });
