@@ -282,19 +282,19 @@ The iOS app is built and shipped entirely from the PC using Expo's cloud service
 
 ## Open questions
 
-- [ ] Do expenses come from free money only, or also count against category limits?
-- [ ] Exchange rates: typed in by the user, or fetched from a rate source?
-- [ ] Recurring income (salary auto-logged on payday), or everything entered manually?
-- [ ] Is the goals share one fixed percentage, or different for salary and side money?
+- [x] Expenses and category limits: every expense comes out of the one spendable balance. A category's monthly limit is a soft budget: an expense that crosses it is saved, and `POST /expenses` returns the category's `budget` (spent vs limit, `overLimit`) so the app warns. *(Decided 2026-11-30.)*
+- [x] Exchange rates: typed in by the user when converting, because ZiG's official and street rates can differ and only the user knows the rate they got. The last rate used is pre-filled. *(Decided 2026-11-30; `/wallets/convert` not built yet.)*
+- [x] Recurring income: stays manual, since only logged money is real. The app offers a one-tap "Log salary again" that pre-fills the last salary; a payday WhatsApp reminder can follow. *(Decided 2026-11-30; not built yet.)*
+- [x] Goals share: one fixed percentage for all income. Revisit if users ask for a separate side-money share. *(Decided 2026-11-30.)*
 - [ ] Business model for franchising: one-off price, subscription, or freemium?
 - [ ] AWS region: af-south-1 (Cape Town, closest, must be enabled, usually pricier) or eu-west-1? Check data-residency needs.
-- [ ] Should the essentials reserve stay before the emergency fund in the allocation order? *(Kept as written for now.)*
+- [x] Allocation order: essentials stay before the emergency fund. *(Decided 2026-11-30.)*
 - [x] Running migrations in AWS: a `migrate` Lambda inside the VPC applies them. The isolated VPC can't reach Secrets Manager without a NAT Gateway or a paid endpoint, so `pnpm infra:migrate` reads the master password from Secrets Manager on the PC and passes it in the invocation. The API itself logs in as `app_user` with IAM tokens only. *(Decided 2026-11-27.)*
 - [ ] AWS Organizations with separate staging and production accounts: not set up yet. Everything runs on Floci until the first real AWS deploy.
 - [x] Emergency fund balance: recorded in `emergency_fund_contributions`, one row per income that tops it up. *(Decided 2026-10-19.)*
 - [x] Essentials: a monthly reserve in the user's base currency, taken from that month's incomes (by `received_on`) until covered; income in other currencies skips it. Each income records what it reserved in `essentials_reserved`. *(Decided 2026-10-19.)*
-- [ ] Wallet balance means spendable money: income adds essentials + free money; goal and emergency-fund allocations are set aside, not in the balance; expenses subtract; goal withdrawals add back. Confirm.
-- [ ] Expenses may currently take a wallet balance below zero. Block instead?
-- [ ] Can the user withdraw from the emergency fund itself (not just goals)? No route yet.
-- [ ] `PUT /notifications/preferences`: the schema has no column for message frequency. Add one, or opt-in only? Not built yet, along with `/wallets/convert` (blocked on the exchange-rate question) and the WhatsApp webhook (roadmap step 5).
-- [ ] Overfunding: the engine caps each goal at what it still needs and spreads the excess across the other goals by weight; anything left over becomes free money. Confirm this is wanted.
+- [x] Wallet balance means spendable money: income adds essentials + free money; goal and emergency-fund allocations are set aside, not in the balance; expenses subtract; goal withdrawals add back. *(Confirmed 2026-11-30.)*
+- [x] Overspending: an expense larger than the wallet's spendable balance is refused (`400 insufficient_funds`), and the app suggests withdrawing from a goal or the emergency fund. *(Decided 2026-11-30.)*
+- [x] Emergency fund withdrawals: allowed, like goal withdrawals. Money moves to the wallet, and because the fund is topped up before goals, later income refills it first. *(Decided 2026-11-30; route not built yet.)*
+- [ ] `PUT /notifications/preferences`: the schema has no column for message frequency. Add one, or opt-in only? Decide with the WhatsApp work (roadmap step 5), along with the webhook.
+- [x] Overfunding: the engine caps each goal at what it still needs and spreads the excess across the other goals by weight; anything left over becomes free money. *(Confirmed 2026-11-30.)*

@@ -86,6 +86,12 @@ export interface ExpenseEntry {
   note: string | null;
 }
 
+/** POST /expenses. `budget` is null when the category has no monthly limit. */
+export interface ExpenseResult {
+  walletBalance: string;
+  budget: { categoryName: string; monthlyLimit: string; spent: string; overLimit: boolean } | null;
+}
+
 export interface Dashboard {
   wallets: Wallet[];
   emergencyFunds: EmergencyFund[];

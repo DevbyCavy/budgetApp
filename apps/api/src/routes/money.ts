@@ -1,8 +1,9 @@
 import { Router } from "express";
-import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
-import { createCategorySchema, createExpenseSchema, createIncomeSchema, dateRangeSchema } from "@budget/shared";
+import { and, desc, eq, gte, lt, lte, sql } from "drizzle-orm";
+import { createCategorySchema, createExpenseSchema, createIncomeSchema, dateRangeSchema, max, money, toAmountString, ZERO } from "@budget/shared";
 import type { Db } from "../db/client";
 import { categories, expenseEntries, incomeEntries, wallets } from "../db/schema";
+import { monthStart, nextMonthStart } from "../allocation";
 import { badRequest, notFound } from "../http/errors";
 import { recordIncome } from "../services/income";
 
@@ -63,6 +64,16 @@ export function expensesRouter(db: Db) {
       if (category.currency !== wallet.currency) {
         throw badRequest("currency_mismatch", `This category is in ${category.currency}, the wallet is ${wallet.currency}`);
       }
+      // The balance is spendable money only (goal and emergency-fund money is set aside), so an
+      // expense can't take it below zero. Decided 2026-11-30; the app suggests a withdrawal instead.
+      if (money(body.amount).gt(wallet.balance)) {
+        const spendable = toAmountString(max(ZERO, money(wallet.balance)));
+        throw badRequest(
+          "insufficient_funds",
+          `Only ${spendable} ${wallet.currency} is spendable in your ${wallet.currency} wallet. ` +
+            "To cover this, withdraw from a goal or the emergency fund first.",
+        );
+      }
       const [expense] = await tx
         .insert(expenseEntries)
         .values({ userId, ...body })
@@ -72,7 +83,29 @@ export function expensesRouter(db: Db) {
         .set({ balance: sql`${wallets.balance} - ${body.amount}` })
         .where(eq(wallets.id, wallet.id))
         .returning();
-      return { expense: expense!, walletBalance: updated!.balance };
+
+      // Category limits are soft (decided 2026-11-30): never refused, but the response says how
+      // the category stands for the expense's month, so the app can warn when it goes over.
+      let budget = null;
+      if (category.monthlyLimit) {
+        const [{ spent }] = (await tx
+          .select({ spent: sql<string>`coalesce(sum(${expenseEntries.amount}), 0)` })
+          .from(expenseEntries)
+          .where(
+            and(
+              eq(expenseEntries.categoryId, category.id),
+              gte(expenseEntries.spentOn, monthStart(body.spentOn)),
+              lt(expenseEntries.spentOn, nextMonthStart(body.spentOn)),
+            ),
+          )) as [{ spent: string }];
+        budget = {
+          categoryName: category.name,
+          monthlyLimit: category.monthlyLimit,
+          spent: toAmountString(money(spent)),
+          overLimit: money(spent).gt(category.monthlyLimit),
+        };
+      }
+      return { expense: expense!, walletBalance: updated!.balance, budget };
     });
     res.status(201).json(result);
   });

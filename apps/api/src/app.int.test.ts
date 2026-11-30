@@ -187,6 +187,38 @@ describe("income allocation end to end", () => {
     expect(list.body).toEqual([expect.objectContaining({ amount: "45.50", categoryName: "Food", currency: "USD" })]);
   });
 
+  it("refuses an expense bigger than the spendable balance, and changes nothing", async () => {
+    const food = (await me.get("/categories")).body.find((c: { name: string }) => c.name === "Food").id;
+    const before = (await me.get("/me")).body.wallets.find((w: { id: string }) => w.id === usd).balance;
+    const tooMuch = (Number(before) + 0.01).toFixed(2);
+
+    const res = await me.post("/expenses", { walletId: usd, amount: tooMuch, categoryId: food, spentOn: "2026-11-04" });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("insufficient_funds");
+    expect(res.body.message).toContain(`Only ${before} USD is spendable`);
+
+    const after = (await me.get("/me")).body.wallets.find((w: { id: string }) => w.id === usd).balance;
+    expect(after).toBe(before);
+    const november = await me.get("/expenses?from=2026-11-01&to=2026-11-30");
+    expect(november.body).toHaveLength(1);
+  });
+
+  it("allows going over a category's monthly limit, but says so", async () => {
+    const food = (await me.get("/categories")).body.find((c: { name: string }) => c.name === "Food").id;
+    // Food's limit is 200.00 and 45.50 is already spent in November.
+    const within = await me.post("/expenses", { walletId: usd, amount: "100", categoryId: food, spentOn: "2026-11-05" });
+    expect(within.status).toBe(201);
+    expect(within.body.budget).toEqual({ categoryName: "Food", monthlyLimit: "200.00", spent: "145.50", overLimit: false });
+
+    const over = await me.post("/expenses", { walletId: usd, amount: "60", categoryId: food, spentOn: "2026-11-06" });
+    expect(over.status).toBe(201);
+    expect(over.body.budget).toMatchObject({ spent: "205.50", overLimit: true });
+
+    // A different month starts again from zero.
+    const december = await me.post("/expenses", { walletId: usd, amount: "10", categoryId: food, spentOn: "2026-12-01" });
+    expect(december.body.budget).toMatchObject({ spent: "10.00", overLimit: false });
+  });
+
   it("rejects an impossible date with a 400 instead of a database error", async () => {
     const res = await me.post("/income", { walletId: usd, amount: "10", sourceType: "salary", receivedOn: "2026-02-31" });
     expect(res.status).toBe(400);
