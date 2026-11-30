@@ -1,6 +1,16 @@
 import { Router } from "express";
 import { and, desc, eq, gte, lt, lte, sql } from "drizzle-orm";
-import { createCategorySchema, createExpenseSchema, createIncomeSchema, dateRangeSchema, max, money, toAmountString, ZERO } from "@budget/shared";
+import {
+  createCategorySchema,
+  createExpenseSchema,
+  createIncomeSchema,
+  dateRangeSchema,
+  incomeQuerySchema,
+  max,
+  money,
+  toAmountString,
+  ZERO,
+} from "@budget/shared";
 import type { Db } from "../db/client";
 import { categories, expenseEntries, incomeEntries, wallets } from "../db/schema";
 import { monthStart, nextMonthStart } from "../allocation";
@@ -16,8 +26,8 @@ export function incomeRouter(db: Db) {
   });
 
   r.get("/", async (req, res) => {
-    const { from, to } = dateRangeSchema.parse(req.query);
-    const rows = await db
+    const { from, to, sourceType, limit } = incomeQuerySchema.parse(req.query);
+    const query = db
       .select({
         id: incomeEntries.id,
         walletId: incomeEntries.walletId,
@@ -34,10 +44,11 @@ export function incomeRouter(db: Db) {
           eq(incomeEntries.userId, req.user!.id),
           from ? gte(incomeEntries.receivedOn, from) : undefined,
           to ? lte(incomeEntries.receivedOn, to) : undefined,
+          sourceType ? eq(incomeEntries.sourceType, sourceType) : undefined,
         ),
       )
       .orderBy(desc(incomeEntries.receivedOn), desc(incomeEntries.createdAt));
-    res.json(rows);
+    res.json(limit ? await query.limit(limit) : await query);
   });
 
   return r;

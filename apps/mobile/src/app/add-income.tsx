@@ -4,8 +4,8 @@ import { router } from "expo-router";
 import { amountSchema, type Currency } from "@budget/shared";
 import { api } from "@/lib/api";
 import { cleanAmount, formatMoney, SOURCE_LABELS, today } from "@/lib/format";
-import { useApiMutation, useProfile } from "@/lib/queries";
-import type { IncomeResult } from "@/lib/types";
+import { useApiMutation, useLastSalary, useProfile } from "@/lib/queries";
+import type { IncomeEntry, IncomeResult } from "@/lib/types";
 import { AmountInput, Button, Card, Chips, ErrorText, Field, Muted, Row, Screen, styles, Tag } from "@/ui/components";
 import { space } from "@/ui/theme";
 
@@ -30,10 +30,21 @@ export default function AddIncome() {
     }),
   );
 
+  // Salary stays manual (decided 2026-11-30): only logged money is real. This makes the monthly
+  // salary one tap to fill in; the user still checks it and taps "Add and split".
+  function repeat(last: IncomeEntry) {
+    setAmount(last.amount);
+    setCurrency(last.currency);
+    setSource("salary");
+    setDate(today());
+    setNote(last.note ?? "");
+  }
+
   if (save.data) return <Breakdown result={save.data} />;
 
   return (
     <Screen>
+      {!amount && <RepeatSalary onUse={repeat} />}
       <AmountInput value={amount} onChangeText={setAmount} prefix={currency === "USD" ? "$" : "ZiG"} />
       <Chips
         options={(profile?.wallets ?? []).map((w) => ({ value: w.currency, label: w.currency }))}
@@ -60,6 +71,18 @@ export default function AddIncome() {
       <ErrorText error={save.error} />
       <Button title="Add and split" disabled={!valid} loading={save.isPending} onPress={() => save.mutate(undefined)} />
     </Screen>
+  );
+}
+
+/** Offers the last salary's amount, until the user starts typing an amount of their own. */
+function RepeatSalary({ onUse }: { onUse: (last: IncomeEntry) => void }) {
+  const { data: last } = useLastSalary();
+  if (!last) return null;
+  return (
+    <Card>
+      <Muted>{`Your last salary was ${formatMoney(last.amount, last.currency)} on ${last.receivedOn}.`}</Muted>
+      <Button title="Log salary again" variant="secondary" onPress={() => onUse(last)} />
+    </Card>
   );
 }
 

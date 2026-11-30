@@ -50,6 +50,12 @@ export const dateRangeSchema = z.object({
   to: isoDateSchema.optional(),
 });
 
+/** GET /income filters, e.g. `?sourceType=salary&limit=1` for the most recent salary. */
+export const incomeQuerySchema = dateRangeSchema.extend({
+  sourceType: sourceTypeSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+});
+
 export const createCategorySchema = z.object({
   name: z.string().min(1).max(100),
   monthlyLimit: amountSchema.nullable().optional(),

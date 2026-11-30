@@ -39,6 +39,13 @@ export type ActivityItem =
   | ({ kind: "income"; date: string } & IncomeEntry)
   | ({ kind: "expense"; date: string } & ExpenseEntry);
 
+/** The most recent salary, for "Log salary again" (null if none logged yet). */
+export const useLastSalary = () =>
+  useQuery({
+    queryKey: ["last-salary"],
+    queryFn: async () => (await api<IncomeEntry[]>("/income?sourceType=salary&limit=1"))[0] ?? null,
+  });
+
 /** Income and expenses since `from`, newest first. */
 export function useActivity(from: string) {
   return useQuery({

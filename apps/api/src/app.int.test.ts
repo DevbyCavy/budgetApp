@@ -227,6 +227,15 @@ describe("income allocation end to end", () => {
     expect((await me.get("/income?from=2026-13-01")).status).toBe(400);
   });
 
+  it("finds the most recent salary for 'Log salary again'", async () => {
+    const res = await me.get("/income?sourceType=salary&limit=1");
+    expect(res.status).toBe(200);
+    // Salaries were logged on 2026-10-05 (1000) and 2026-11-01 (400); side deals don't count.
+    expect(res.body).toEqual([expect.objectContaining({ amount: "400.00", sourceType: "salary", receivedOn: "2026-11-01", currency: "USD" })]);
+    expect((await me.get("/income?sourceType=bonus")).status).toBe(400);
+    expect((await me.get("/income?limit=0")).status).toBe(400);
+  });
+
   it("lists income with a date filter", async () => {
     const res = await me.get("/income?from=2026-10-01&to=2026-10-31");
     expect(res.body.map((i: { amount: string }) => i.amount)).toEqual(["250.00", "400.00", "1000.00"]);
