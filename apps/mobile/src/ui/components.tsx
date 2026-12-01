@@ -16,8 +16,11 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from "react-native";
-import Animated, { useReducedMotion } from "react-native-reanimated";
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 import { colors, press, radius, space, type } from "./theme";
+
+/** Strong ease-out (the same curve as theme.press.easing), for press feedback. */
+const PRESS_EASING = Easing.bezier(0.23, 1, 0.32, 1);
 
 export type IconName = keyof typeof Ionicons.glyphMap;
 
@@ -50,8 +53,8 @@ export function Screen({
 
 /**
  * Press feedback for anything tappable that isn't a list row: scales to 0.97 on press-in and back
- * on release, in ~120ms on the UI thread (a Reanimated CSS transition). With Reduce Motion on,
- * it dims slightly instead of moving.
+ * on release, in ~120ms on the UI thread (a Reanimated shared value with withTiming). With Reduce
+ * Motion on, it dims slightly instead of moving.
  */
 export function PressableScale({
   onPress,
@@ -74,14 +77,18 @@ export function PressableScale({
   accessibilityState?: { selected?: boolean; disabled?: boolean };
   hitSlop?: number;
 }) {
-  const [pressed, setPressed] = useState(false);
+  // A shared value animated on the UI thread: no React render per press.
   const reduced = useReducedMotion();
-  const down = pressed && !disabled;
+  const progress = useSharedValue(0);
+  const animatedStyle = useAnimatedStyle(() =>
+    reduced ? { opacity: 1 - 0.15 * progress.get() } : { transform: [{ scale: 1 - (1 - press.scale) * progress.get() }] },
+  );
+  const to = (value: number) => progress.set(withTiming(value, { duration: press.duration, easing: PRESS_EASING }));
   return (
     <Pressable
       onPress={onPress}
-      onPressIn={() => setPressed(true)}
-      onPressOut={() => setPressed(false)}
+      onPressIn={() => !disabled && to(1)}
+      onPressOut={() => to(0)}
       disabled={disabled}
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
@@ -90,19 +97,7 @@ export function PressableScale({
       hitSlop={hitSlop}
       pressRetentionOffset={12}
     >
-      <Animated.View
-        style={[
-          style,
-          reduced
-            ? { opacity: down ? 0.85 : 1 }
-            : {
-                transform: [{ scale: down ? press.scale : 1 }],
-                transitionProperty: "transform",
-                transitionDuration: press.duration,
-                transitionTimingFunction: press.easing,
-              },
-        ]}
-      >
+      <Animated.View style={[style, animatedStyle]}>
         {children}
       </Animated.View>
     </Pressable>

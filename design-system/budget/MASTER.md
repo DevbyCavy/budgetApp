@@ -54,8 +54,8 @@ System font (SF Pro on iPhone). Every amount uses tabular figures (`fontVariant:
 ## Motion
 
 - Press feedback on buttons and cards: scale 0.97, ~120ms strong ease-out
-  (`cubic-bezier(0.23, 1, 0.32, 1)`), Reanimated CSS transition on the UI thread. With Reduce
-  Motion: a slight dim instead.
+  (`cubic-bezier(0.23, 1, 0.32, 1)`), a Reanimated shared value with `withTiming` on the UI
+  thread (no React render per press). With Reduce Motion: a slight dim instead.
 - List rows only tint when pressed (tapped often, so quiet feedback).
 - No animation on progress bars, tab switches or data. Screen transitions are the platform's.
 
