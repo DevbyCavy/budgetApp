@@ -3,10 +3,10 @@ import { Alert, Text } from "react-native";
 import { router } from "expo-router";
 import { amountSchema, money, type Currency } from "@budget/shared";
 import { api } from "@/lib/api";
-import { cleanAmount, formatMoney, today } from "@/lib/format";
+import { cleanAmount, formatDateIfValid, formatMoney, today } from "@/lib/format";
 import { useApiMutation, useCategories, useProfile } from "@/lib/queries";
 import type { ExpenseResult } from "@/lib/types";
-import { AmountInput, Button, Card, Chips, ErrorText, Field, LinkButton, Muted, Screen, styles } from "@/ui/components";
+import { AmountInput, Button, Card, Chips, DateChips, ErrorText, Field, LinkButton, Muted, Screen, styles } from "@/ui/components";
 
 export default function AddExpense() {
   const { data: profile } = useProfile();
@@ -23,7 +23,7 @@ export default function AddExpense() {
   const isAmount = amountSchema.safeParse(clean).success;
   // Spendable money only; the API refuses anything bigger, so say so before the user taps Save.
   const tooBig = isAmount && !!wallet && money(clean).gt(wallet.balance);
-  const valid = isAmount && !tooBig && !!wallet && options.some((c) => c.id === categoryId);
+  const valid = isAmount && !tooBig && !!wallet && options.some((c) => c.id === categoryId) && !!formatDateIfValid(date);
 
   const save = useApiMutation(() =>
     api<ExpenseResult>("/expenses", {
@@ -76,15 +76,7 @@ export default function AddExpense() {
       ) : (
         <Chips label="Category" options={options.map((c) => ({ value: c.id, label: c.name }))} value={categoryId} onChange={setCategoryId} />
       )}
-      <Chips
-        label="When"
-        options={[
-          { value: today(), label: "Today" },
-          { value: today(-1), label: "Yesterday" },
-        ]}
-        value={date}
-        onChange={setDate}
-      />
+      <DateChips value={date} onChange={setDate} today={today()} yesterday={today(-1)} format={formatDateIfValid} />
       <Field label="Note" value={note} onChangeText={setNote} placeholder="Optional" maxLength={500} />
       <ErrorText error={save.error} />
       <Button

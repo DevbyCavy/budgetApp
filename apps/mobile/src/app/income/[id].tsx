@@ -85,7 +85,7 @@ function IncomeDetails({ income }: { income: IncomeDetail }) {
         </Card>
       ) : null}
 
-      <Card title="Note">
+      <Card>
         <Field label="Note" value={note} onChangeText={setNote} placeholder="Optional" maxLength={500} />
         <ErrorText error={saveNote.error} />
         <Button

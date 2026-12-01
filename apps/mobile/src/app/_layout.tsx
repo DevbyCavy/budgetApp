@@ -46,7 +46,16 @@ function Navigation() {
   // Signed-out screens after the first: a back button and no title bar clutter.
   const authStep = { title: "", headerShadowVisible: false, headerStyle: { backgroundColor: colors.background } };
   return (
-    <Stack screenOptions={{ headerTintColor: colors.primary, contentStyle: { backgroundColor: colors.background } }}>
+    <Stack
+      screenOptions={{
+        headerTintColor: colors.text,
+        headerStyle: { backgroundColor: colors.background },
+        headerShadowVisible: false,
+        headerTitleStyle: { fontSize: 17, fontWeight: "600" },
+        headerBackButtonDisplayMode: "minimal",
+        contentStyle: { backgroundColor: colors.background },
+      }}
+    >
       <Stack.Protected guard={!signedIn}>
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
         <Stack.Screen name="sign-up" options={authStep} />

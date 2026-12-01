@@ -3,11 +3,11 @@ import { Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { amountSchema, type Currency } from "@budget/shared";
 import { api } from "@/lib/api";
-import { cleanAmount, formatMoney, SOURCE_LABELS, today } from "@/lib/format";
+import { cleanAmount, formatDate, formatDateIfValid, formatMoney, SOURCE_LABELS, today } from "@/lib/format";
 import { useApiMutation, useLastSalary, useProfile } from "@/lib/queries";
 import type { IncomeEntry, IncomeResult } from "@/lib/types";
-import { AmountInput, Button, Card, Chips, ErrorText, Field, Muted, Row, Screen, styles, Tag } from "@/ui/components";
-import { space } from "@/ui/theme";
+import { AmountInput, Button, Card, Chips, DateChips, ErrorText, Field, IconCircle, Muted, Row, Screen, styles, Tag } from "@/ui/components";
+import { space, type } from "@/ui/theme";
 
 type Source = keyof typeof SOURCE_LABELS;
 
@@ -25,7 +25,7 @@ export default function AddIncome() {
 
   const wallet = profile?.wallets.find((w) => w.currency === currency);
   const clean = cleanAmount(amount);
-  const valid = amountSchema.safeParse(clean).success && !!wallet;
+  const valid = amountSchema.safeParse(clean).success && !!wallet && !!formatDateIfValid(date);
 
   const save = useApiMutation(() =>
     api<IncomeResult>("/income", {
@@ -61,16 +61,7 @@ export default function AddIncome() {
         value={source}
         onChange={setSource}
       />
-      <Chips
-        label="When"
-        options={[
-          { value: today(), label: "Today" },
-          { value: today(-1), label: "Yesterday" },
-        ]}
-        value={date}
-        onChange={setDate}
-      />
-      <Field label="Date" value={date} onChangeText={setDate} placeholder="YYYY-MM-DD" autoCorrect={false} />
+      <DateChips value={date} onChange={setDate} today={today()} yesterday={today(-1)} format={formatDateIfValid} />
       <Field label="Note" value={note} onChangeText={setNote} placeholder="Optional" maxLength={500} />
       <ErrorText error={save.error} />
       <Button title="Add and split" disabled={!valid} loading={save.isPending} onPress={() => save.mutate(undefined)} />
@@ -83,9 +74,13 @@ function RepeatSalary({ onUse }: { onUse: (last: IncomeEntry) => void }) {
   const { data: last } = useLastSalary();
   if (!last) return null;
   return (
-    <Card>
-      <Muted>{`Your last salary was ${formatMoney(last.amount, last.currency)} on ${last.receivedOn}.`}</Muted>
-      <Button title="Log salary again" variant="secondary" onPress={() => onUse(last)} />
+    <Card style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+      <IconCircle icon="briefcase-outline" tone="positive" />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={type.bodyStrong}>{formatMoney(last.amount, last.currency)}</Text>
+        <Text style={type.caption}>{`Last salary · ${formatDate(last.receivedOn)}`}</Text>
+      </View>
+      <Button title="Use again" variant="secondary" onPress={() => onUse(last)} />
     </Card>
   );
 }

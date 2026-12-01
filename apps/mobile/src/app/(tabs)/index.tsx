@@ -1,104 +1,217 @@
+import { Fragment, useState } from "react";
 import { Text, View } from "react-native";
 import { router } from "expo-router";
-import { formatMoney } from "@/lib/format";
-import { useDashboard, useProfile } from "@/lib/queries";
-import { Button, Card, ErrorText, LinkButton, Loading, Muted, ProgressBar, Row, Screen, styles } from "@/ui/components";
-import { GoalCard } from "@/ui/GoalCard";
-import { space } from "@/ui/theme";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { amountSchema, type Currency } from "@budget/shared";
+import { api } from "@/lib/api";
+import { cleanAmount, formatMoney } from "@/lib/format";
+import { useApiMutation, useDashboard, useProfile } from "@/lib/queries";
+import {
+  Button,
+  Card,
+  Divider,
+  ErrorText,
+  Field,
+  IconButton,
+  IconCircle,
+  LinkButton,
+  Loading,
+  Muted,
+  ProgressBar,
+  SectionHeader,
+  Screen,
+  styles,
+} from "@/ui/components";
+import { GoalRow } from "@/ui/GoalCard";
+import { colors, space, type } from "@/ui/theme";
 
+const DASHBOARD_GOALS = 3;
+
+/**
+ * The balance, always on one line: big ZiG amounts would otherwise break across two lines on a
+ * small phone. Size steps down with length, and iOS shrinks it further to fit if needed.
+ */
+function Headline({ text }: { text: string }) {
+  const fontSize = text.length <= 10 ? 40 : text.length <= 13 ? 34 : text.length <= 16 ? 28 : 24;
+  return (
+    <Text
+      style={[type.display, { fontSize, lineHeight: Math.round(fontSize * 1.15) }]}
+      numberOfLines={1}
+      adjustsFontSizeToFit
+      minimumFontScale={0.6}
+      accessibilityLabel={`${text} free to spend`}
+    >
+      {text}
+    </Text>
+  );
+}
+
+/**
+ * Shown until there's an emergency fund target. The fund is filled before any goal, so it's
+ * the first thing worth setting up, and setting it right here saves a trip to Settings.
+ */
+function EmergencyFundPrompt({ currency }: { currency: Currency }) {
+  const [target, setTarget] = useState("");
+  const clean = cleanAmount(target);
+  const valid = amountSchema.safeParse(clean).success;
+  const save = useApiMutation(() => api("/emergency-fund", { method: "PUT", body: { currency, targetAmount: clean } }));
+
+  return (
+    <Card>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+        <IconCircle icon="shield-outline" tone="positive" />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={type.bodyStrong}>Start your emergency fund</Text>
+          <Text style={type.caption}>Topped up first from every income, so an emergency doesn’t undo your goals.</Text>
+        </View>
+      </View>
+      <Field
+        label={`Target (${currency})`}
+        hint="Many people start with one month of essentials."
+        value={target}
+        onChangeText={setTarget}
+        keyboardType="decimal-pad"
+        placeholder="e.g. 500"
+      />
+      <ErrorText error={save.error} />
+      <Button title="Set target" disabled={!valid} loading={save.isPending} onPress={() => save.mutate(undefined)} />
+    </Card>
+  );
+}
+
+/**
+ * Home. One focal point (what you can spend), then the two actions you take most, then where
+ * your saving stands: emergency fund, top goals, and this month.
+ */
 export default function Home() {
+  const insets = useSafeAreaInsets();
   const { data: profile } = useProfile();
   const dashboard = useDashboard();
   if (dashboard.isPending) return <Loading />;
 
   const d = dashboard.data;
   const activeGoals = d?.goals.filter((g) => g.status === "active") ?? [];
+  const base = profile?.baseCurrency ?? "USD";
+  const mainWallet = d?.wallets.find((w) => w.currency === base);
+  const otherWallets = d?.wallets.filter((w) => w.currency !== base && w.balance !== "0.00") ?? [];
+  const todayLabel = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 
   return (
     <Screen refreshing={dashboard.isRefetching} onRefresh={() => dashboard.refetch()}>
-      <Text style={styles.heading}>Hi {profile?.name.split(" ")[0]}</Text>
-      <ErrorText error={dashboard.error} />
-
-      <View style={{ flexDirection: "row", gap: space.md }}>
-        <View style={{ flex: 1 }}>
-          <Button title="+ Income" onPress={() => router.push("/add-income")} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Button title="− Expense" variant="secondary" onPress={() => router.push("/add-expense")} />
-        </View>
+      <View style={{ paddingTop: insets.top, gap: space.xs }}>
+        <Text style={type.overline}>{todayLabel}</Text>
+        <Text style={type.title} accessibilityRole="header">
+          Hi {profile?.name.split(" ")[0]}
+        </Text>
       </View>
+      <ErrorText error={dashboard.error} />
 
       {d && (
         <>
-          <Card title="Free to spend" action={<LinkButton title="Convert" onPress={() => router.push("/convert")} />}>
-            {d.wallets
-              .filter((w) => w.currency === profile?.baseCurrency || w.balance !== "0.00")
-              .map((w) => (
-                <Text key={w.id} style={styles.big}>
-                  {formatMoney(w.balance, w.currency)}
-                </Text>
-              ))}
+          <Card style={{ gap: space.sm, paddingVertical: space.xl }}>
+            <View style={styles.cardHeader}>
+              <Text style={styles.cardTitle}>Free to spend</Text>
+              <IconButton icon="swap-horizontal" label="Convert currency" onPress={() => router.push("/convert")} />
+            </View>
+            {mainWallet && <Headline text={formatMoney(mainWallet.balance, base)} />}
+            {otherWallets.map((w) => (
+              <Text key={w.id} style={[type.amount, { color: colors.muted }]}>
+                {`+ ${formatMoney(w.balance, w.currency)}`}
+              </Text>
+            ))}
           </Card>
 
+          <View style={{ flexDirection: "row", gap: space.md }}>
+            <View style={{ flex: 1 }}>
+              <Button title="Income" icon="add" onPress={() => router.push("/add-income")} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button title="Expense" icon="remove" variant="secondary" onPress={() => router.push("/add-expense")} />
+            </View>
+          </View>
+
+          {d.emergencyFunds.length === 0 && <EmergencyFundPrompt currency={base} />}
+
           {d.emergencyFunds.map((f) => (
-            <Card
-              key={f.currency}
-              title={`Emergency fund · ${f.currency}`}
-              action={
-                <View style={{ flexDirection: "row", gap: space.lg }}>
-                  {f.progressPct < 100 && (
-                    <LinkButton title="Add money" onPress={() => router.push({ pathname: "/fund-add", params: { currency: f.currency } })} />
-                  )}
-                  {f.saved !== "0.00" && (
-                    <LinkButton
-                      title="Withdraw"
-                      onPress={() => router.push({ pathname: "/fund-withdraw", params: { currency: f.currency } })}
-                    />
-                  )}
+            <Card key={f.currency}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+                <IconCircle icon="shield-checkmark-outline" tone="positive" />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={type.bodyStrong}>{d.emergencyFunds.length > 1 ? `Emergency fund · ${f.currency}` : "Emergency fund"}</Text>
+                  <Text style={type.caption}>
+                    {f.progressPct >= 100
+                      ? `${formatMoney(f.saved, f.currency)} · complete`
+                      : `${formatMoney(f.saved, f.currency)} of ${formatMoney(f.targetAmount, f.currency)}`}
+                  </Text>
                 </View>
-              }
-            >
+                <Text style={[type.amount, { color: f.progressPct >= 100 ? colors.positive : colors.text }]}>{f.progressPct}%</Text>
+              </View>
               <ProgressBar pct={f.progressPct} />
-              <Muted>
-                {formatMoney(f.saved, f.currency)} of {formatMoney(f.targetAmount, f.currency)}
-                {f.progressPct >= 100 ? " · complete" : ""}
-              </Muted>
+              <View style={{ flexDirection: "row", gap: space.xl }}>
+                {f.progressPct < 100 && (
+                  <LinkButton title="Add money" onPress={() => router.push({ pathname: "/fund-add", params: { currency: f.currency } })} />
+                )}
+                {f.saved !== "0.00" && (
+                  <LinkButton title="Withdraw" onPress={() => router.push({ pathname: "/fund-withdraw", params: { currency: f.currency } })} />
+                )}
+              </View>
             </Card>
           ))}
 
-          <View style={{ gap: space.md }}>
-            <View style={styles.cardHeader}>
-              <Text style={styles.cardTitle}>Goals</Text>
-            </View>
-            {activeGoals.length === 0 ? (
-              <Card>
-                <Muted>No active goals yet. What are you saving towards?</Muted>
-                <Button title="Add a goal" variant="secondary" onPress={() => router.push("/goal-new")} />
-              </Card>
-            ) : (
-              activeGoals.map((g) => <GoalCard key={g.id} goal={g} />)
-            )}
-          </View>
+          <SectionHeader
+            title="Goals"
+            action={activeGoals.length > 0 ? <LinkButton title="See all" onPress={() => router.navigate("/goals")} /> : undefined}
+          />
+          {activeGoals.length === 0 ? (
+            <Card>
+              <Muted>No active goals yet. What are you saving towards?</Muted>
+              <Button title="Add a goal" variant="secondary" onPress={() => router.push("/goal-new")} />
+            </Card>
+          ) : (
+            <Card style={{ paddingVertical: space.xs, gap: 0 }}>
+              {activeGoals.slice(0, DASHBOARD_GOALS).map((g, i) => (
+                <Fragment key={g.id}>
+                  {i > 0 && <Divider inset={0} />}
+                  <GoalRow goal={g} />
+                </Fragment>
+              ))}
+            </Card>
+          )}
 
-          <Card title="This month">
+          <SectionHeader title="This month" />
+          <Card>
             {d.month.totals.length === 0 ? (
               <Muted>Nothing logged this month yet.</Muted>
             ) : (
               d.month.totals.map((t) => (
-                <View key={t.currency} style={{ gap: space.xs }}>
-                  <Row label={`Income (${t.currency})`} value={formatMoney(t.income, t.currency)} />
-                  <Row label={`Spent (${t.currency})`} value={formatMoney(t.expenses, t.currency)} />
+                <View key={t.currency} style={{ flexDirection: "row", gap: space.lg }}>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={type.caption}>{`In · ${t.currency}`}</Text>
+                    <Text style={[type.amount, { fontSize: 18, color: colors.positive }]}>{formatMoney(t.income, t.currency)}</Text>
+                  </View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={type.caption}>{`Spent · ${t.currency}`}</Text>
+                    <Text style={[type.amount, { fontSize: 18 }]}>{formatMoney(t.expenses, t.currency)}</Text>
+                  </View>
                 </View>
               ))
             )}
+            {d.month.categories.filter((c) => c.monthlyLimit).length > 0 && <Divider inset={0} />}
             {d.month.categories
               .filter((c) => c.monthlyLimit)
               .map((c) => {
                 const pct = Math.round((Number(c.spent) / Number(c.monthlyLimit)) * 100);
                 return (
-                  <View key={c.categoryId} style={{ gap: space.xs }}>
-                    <Row label={c.name} value={`${formatMoney(c.spent, c.currency)} / ${formatMoney(c.monthlyLimit!, c.currency)}`} />
-                    <ProgressBar pct={pct} tone={pct > 100 ? "warning" : "primary"} />
+                  <View key={c.categoryId} style={{ gap: space.sm }}>
+                    <View style={styles.row}>
+                      <Text style={[type.body, { flexShrink: 1 }]} numberOfLines={1}>
+                        {c.name}
+                      </Text>
+                      <Text style={[type.caption, { fontVariant: ["tabular-nums"] }, pct > 100 && { color: colors.warning, fontWeight: "600" }]}>
+                        {`${formatMoney(c.spent, c.currency)} of ${formatMoney(c.monthlyLimit!, c.currency)}`}
+                      </Text>
+                    </View>
+                    <ProgressBar pct={pct} tone={pct > 100 ? "warning" : "positive"} />
                   </View>
                 );
               })}

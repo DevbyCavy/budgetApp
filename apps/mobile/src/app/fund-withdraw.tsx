@@ -2,9 +2,9 @@ import { useState } from "react";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { amountSchema, money, type Currency } from "@budget/shared";
 import { api } from "@/lib/api";
-import { cleanAmount, formatMoney, today } from "@/lib/format";
+import { cleanAmount, formatDateIfValid, formatMoney, today } from "@/lib/format";
 import { useApiMutation, useEmergencyFunds } from "@/lib/queries";
-import { AmountInput, Button, Card, Chips, ErrorText, Field, Loading, Muted, Screen } from "@/ui/components";
+import { AmountInput, Button, Card, DateChips, ErrorText, Field, Loading, Muted, Screen } from "@/ui/components";
 
 /**
  * Take money out of the emergency fund (decided 2026-11-30). It lands in the wallet as spendable
@@ -33,7 +33,7 @@ export default function FundWithdraw() {
   const clean = cleanAmount(amount);
   const isAmount = amountSchema.safeParse(clean).success;
   const tooMuch = isAmount && money(clean).gt(saved);
-  const valid = isAmount && !tooMuch && reason.trim().length > 0;
+  const valid = isAmount && !tooMuch && reason.trim().length > 0 && !!formatDateIfValid(date);
 
   return (
     <Screen>
@@ -46,15 +46,7 @@ export default function FundWithdraw() {
         </Muted>
       </Card>
       <Field label="Reason" value={reason} onChangeText={setReason} placeholder="e.g. Car repair" maxLength={500} />
-      <Chips
-        label="When"
-        options={[
-          { value: today(), label: "Today" },
-          { value: today(-1), label: "Yesterday" },
-        ]}
-        value={date}
-        onChange={setDate}
-      />
+      <DateChips value={date} onChange={setDate} today={today()} yesterday={today(-1)} format={formatDateIfValid} />
       <ErrorText error={withdraw.error} />
       <Button
         title="Withdraw"

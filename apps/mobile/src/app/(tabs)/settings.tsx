@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { View } from "react-native";
+import { Fragment, useState } from "react";
+import { Text, View } from "react-native";
 import { router } from "expo-router";
 import { useMutation } from "@tanstack/react-query";
 import { amountSchema, CURRENCIES, type Currency } from "@budget/shared";
@@ -9,8 +9,9 @@ import { useAllocationRules, useApiMutation, useCategories, useEmergencyFunds, u
 import { exportMyData } from "@/lib/exportData";
 import { useSession } from "@/lib/session";
 import type { AllocationRules } from "@/lib/types";
-import { Button, Card, Chips, ErrorText, Field, Loading, Muted, Row, Screen } from "@/ui/components";
-import { space } from "@/ui/theme";
+import { Button, Card, Chips, Divider, ErrorText, Field, ListRow, Loading, Muted, Row, Screen, SectionHeader } from "@/ui/components";
+import { categoryIcon } from "@/ui/icons";
+import { colors, space, type } from "@/ui/theme";
 
 export default function Settings() {
   const { data: profile } = useProfile();
@@ -19,16 +20,33 @@ export default function Settings() {
 
   return (
     <Screen>
-      <AllocationRulesCard />
-      <EmergencyFundCard baseCurrency={profile.baseCurrency} />
-      <CategoriesCard baseCurrency={profile.baseCurrency} />
-      <Card title="Account">
-        <Row label="Name" value={profile.name} />
-        <Row label="Main currency" value={profile.baseCurrency} />
-        <Row label="Signed in as" value={userLabel ?? ""} />
-        <Button title="Sign out" variant="secondary" onPress={signOut} />
+      <Card style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+        <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
+          <Text style={{ color: colors.onPrimary, fontSize: 20, fontWeight: "700" }}>{profile.name.trim().charAt(0).toUpperCase()}</Text>
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={type.bodyStrong} numberOfLines={2}>
+            {profile.name}
+          </Text>
+          <Text style={type.caption} numberOfLines={1}>
+            {`${userLabel ?? ""} · ${profile.baseCurrency}`}
+          </Text>
+        </View>
       </Card>
+
+      <SectionHeader title="How income is split" />
+      <AllocationRulesCard />
+
+      <SectionHeader title="Emergency fund" />
+      <EmergencyFundCard baseCurrency={profile.baseCurrency} />
+
+      <SectionHeader title="Spending categories" />
+      <CategoriesCard baseCurrency={profile.baseCurrency} />
+
+      <SectionHeader title="Your data" />
       <YourDataCard />
+
+      <Button title="Sign out" variant="secondary" icon="log-out-outline" onPress={signOut} />
     </Screen>
   );
 }
@@ -37,31 +55,41 @@ function YourDataCard() {
   // Plain mutation: exporting changes nothing, so no cached data needs refetching afterwards.
   const exportData = useMutation({ mutationFn: exportMyData });
   return (
-    <Card title="Your data">
-      <Muted>{"Download everything you've entered as a file, or delete your account and all its data."}</Muted>
-      <ErrorText error={exportData.error} />
-      <Button title="Export my data" variant="secondary" loading={exportData.isPending} onPress={() => exportData.mutate(undefined)} />
-      <Button title="Delete account" variant="danger" onPress={() => router.push("/delete-account")} />
+    <Card style={{ paddingVertical: space.xs, gap: 0 }}>
+      <ListRow
+        icon="download-outline"
+        title="Export my data"
+        subtitle={exportData.isPending ? "Preparing your file…" : "Everything you've entered, as a file"}
+        onPress={() => !exportData.isPending && exportData.mutate(undefined)}
+      />
+      <Divider />
+      <ListRow icon="trash-outline" iconTone="danger" title="Delete account" subtitle="Removes your account and all its data" onPress={() => router.push("/delete-account")} />
+      {exportData.error ? (
+        <View style={{ paddingBottom: space.md }}>
+          <ErrorText error={exportData.error} />
+        </View>
+      ) : null}
     </Card>
   );
 }
 
 function AllocationRulesCard() {
   const rules = useAllocationRules();
-  if (!rules.data) return <Card title="How income is split">{rules.error ? <ErrorText error={rules.error} /> : <Loading />}</Card>;
-  return <AllocationRulesForm rules={rules.data} />;
+  if (!rules.data) return <Card>{rules.error ? <ErrorText error={rules.error} /> : <Loading />}</Card>;
+  return <AllocationRulesForm key={`${rules.data.essentialsAmount}|${rules.data.goalsSharePct}`} rules={rules.data} />;
 }
 
 function AllocationRulesForm({ rules }: { rules: AllocationRules }) {
   const [essentials, setEssentials] = useState(rules.essentialsAmount);
   const [share, setShare] = useState(rules.goalsSharePct);
+  const changed = (cleanAmount(essentials) || "0") !== rules.essentialsAmount || share !== rules.goalsSharePct;
 
   const save = useApiMutation(() =>
     api("/allocation-rules", { method: "PUT", body: { essentialsAmount: cleanAmount(essentials) || "0", goalsSharePct: share } }),
   );
 
   return (
-    <Card title="How income is split">
+    <Card>
       <Field
         label={`Monthly essentials (${rules.currency})`}
         hint="Reserved once a month from income in your main currency."
@@ -76,7 +104,7 @@ function AllocationRulesForm({ rules }: { rules: AllocationRules }) {
         onChange={setShare}
       />
       <ErrorText error={save.error} />
-      <Button title={save.isSuccess ? "Saved" : "Save"} variant="secondary" loading={save.isPending} onPress={() => save.mutate(undefined)} />
+      <Button title="Save" variant="secondary" disabled={!changed} loading={save.isPending} onPress={() => save.mutate(undefined)} />
     </Card>
   );
 }
@@ -94,10 +122,10 @@ function EmergencyFundCard({ baseCurrency }: { baseCurrency: Currency }) {
   const save = useApiMutation(() =>
     api("/emergency-fund", { method: "PUT", body: { currency, targetAmount: cleanAmount(target) } }),
   );
-  const valid = amountSchema.safeParse(cleanAmount(target)).success;
+  const valid = amountSchema.safeParse(cleanAmount(target)).success && cleanAmount(target) !== current?.targetAmount;
 
   return (
-    <Card title="Emergency fund">
+    <Card>
       <Muted>Always topped up before any goal.</Muted>
       <Chips options={CURRENCIES.map((c) => ({ value: c, label: c }))} value={currency} onChange={setCurrency} />
       {current && <Row label="Saved so far" value={formatMoney(current.saved, currency)} />}
@@ -121,23 +149,30 @@ function CategoriesCard({ baseCurrency }: { baseCurrency: Currency }) {
     }),
   );
 
+  const list = categories.data ?? [];
   return (
-    <Card title="Spending categories">
-      {categories.data?.length === 0 && <Muted>Add categories like Rent, Food and Transport to log expenses.</Muted>}
-      {categories.data?.map((c) => (
-        <Row
-          key={c.id}
-          label={`${c.name} (${c.currency})`}
-          value={c.monthlyLimit ? `${formatMoney(c.monthlyLimit, c.currency)}/mo` : "No limit"}
-        />
+    <Card style={{ gap: 0 }}>
+      {list.length === 0 && <Muted>Add categories like Rent, Food and Transport to log expenses.</Muted>}
+      {list.map((c, i) => (
+        <Fragment key={c.id}>
+          {i > 0 && <Divider />}
+          <ListRow
+            icon={categoryIcon(c.name)}
+            title={c.name}
+            subtitle={c.currency}
+            value={c.monthlyLimit ? `${formatMoney(c.monthlyLimit, c.currency)}/mo` : "No limit"}
+            valueTone={c.monthlyLimit ? "text" : "muted"}
+          />
+        </Fragment>
       ))}
-      <View style={{ gap: space.md, marginTop: space.sm }}>
+      <View style={{ gap: space.md, marginTop: list.length ? space.lg : space.md }}>
         <Field label="New category" value={name} onChangeText={setName} placeholder="e.g. Food" />
         <Field label="Monthly limit" value={limit} onChangeText={setLimit} keyboardType="decimal-pad" placeholder="Optional" />
         <Chips options={CURRENCIES.map((c) => ({ value: c, label: c }))} value={currency} onChange={setCurrency} />
         <ErrorText error={add.error} />
         <Button
           title="Add category"
+          icon="add"
           variant="secondary"
           disabled={!name.trim()}
           loading={add.isPending}

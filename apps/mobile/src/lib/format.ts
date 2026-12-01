@@ -1,3 +1,4 @@
+import { isRealDate } from "@budget/shared";
 import type { Currency } from "./types";
 
 /** "1234567.5" → "$1,234,567.50". Works on the decimal string, so no float rounding. */
@@ -16,6 +17,11 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 export function formatDate(iso: string): string {
   const [y, m, d] = iso.split("-");
   return `${Number(d)} ${MONTHS[Number(m) - 1]} ${y}`;
+}
+
+/** "25 Nov 2026" for a real YYYY-MM-DD date, or null (for showing what someone typed). */
+export function formatDateIfValid(iso: string): string | null {
+  return isRealDate(iso) ? formatDate(iso) : null;
 }
 
 /** Today on this device, YYYY-MM-DD. */

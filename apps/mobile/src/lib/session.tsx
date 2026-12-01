@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import * as SecureStore from "expo-secure-store";
+import * as Storage from "./storage";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, setAuth } from "./api";
 import { AuthError, decodeJwt, deleteUser, refresh, revoke, signIn as cognitoSignIn, type Tokens } from "./cognito/client";
@@ -43,7 +43,7 @@ const REFRESH_KEY = "cognito-refresh-token";
  * copied to another device through a backup or iCloud Keychain. (SecureStore's default is "when
  * unlocked", which does travel with encrypted backups.)
  */
-const KEYCHAIN = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
+const KEYCHAIN = { keychainAccessible: Storage.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 /** Refresh this long before the access token expires, so a request never goes out with a dead one. */
 const REFRESH_MARGIN_MS = 60_000;
 
@@ -64,7 +64,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const clear = useCallback(async () => {
     tokens.current = null;
     devUserId.current = null;
-    await Promise.all([SecureStore.deleteItemAsync(REFRESH_KEY), SecureStore.deleteItemAsync(DEV_KEY)]).catch(() => {});
+    await Promise.all([Storage.deleteItem(REFRESH_KEY), Storage.deleteItem(DEV_KEY)]).catch(() => {});
     queryClient.clear();
     setUserLabel(null);
     setStatus("signedOut");
@@ -117,18 +117,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     (async () => {
       if (AUTH_MODE === "dev") {
-        const id = await SecureStore.getItemAsync(DEV_KEY).catch(() => null);
+        const id = await Storage.getItem(DEV_KEY).catch(() => null);
         devUserId.current = id;
         setUserLabel(id);
         setStatus(id ? "signedIn" : "signedOut");
         return;
       }
-      const refreshToken = await SecureStore.getItemAsync(REFRESH_KEY).catch(() => null);
+      const refreshToken = await Storage.getItem(REFRESH_KEY).catch(() => null);
       if (!refreshToken || !COGNITO) return setStatus("signedOut");
       try {
         tokens.current = await refresh(COGNITO, refreshToken);
         // Re-save with the current Keychain setting; this moves tokens stored by older builds onto it.
-        await SecureStore.setItemAsync(REFRESH_KEY, refreshToken, KEYCHAIN).catch(() => {});
+        await Storage.setItem(REFRESH_KEY, refreshToken, KEYCHAIN).catch(() => {});
         setUserLabel(emailOf(tokens.current));
         setStatus("signedIn");
       } catch (e) {
@@ -145,7 +145,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [clear]);
 
   const signInDev = useCallback(async (id: string) => {
-    await SecureStore.setItemAsync(DEV_KEY, id);
+    await Storage.setItem(DEV_KEY, id);
     devUserId.current = id;
     setUserLabel(id);
     setStatus("signedIn");
@@ -154,7 +154,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(async (email: string, password: string) => {
     if (!COGNITO) throw new AuthError("not_configured", "Cognito isn't configured");
     const t = await cognitoSignIn(COGNITO, email, password);
-    if (t.refreshToken) await SecureStore.setItemAsync(REFRESH_KEY, t.refreshToken, KEYCHAIN);
+    if (t.refreshToken) await Storage.setItem(REFRESH_KEY, t.refreshToken, KEYCHAIN);
     tokens.current = t;
     setUserLabel(emailOf(t) ?? email);
     setStatus("signedIn");
