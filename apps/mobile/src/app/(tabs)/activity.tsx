@@ -5,13 +5,13 @@ import { formatDate, formatMoney, SOURCE_LABELS, today } from "@/lib/format";
 import { useActivity, type ActivityItem } from "@/lib/queries";
 import { Card, Divider, ErrorText, ListRow, Loading, Muted, SectionHeader, Screen, type IconName } from "@/ui/components";
 import { categoryIcon, SOURCE_ICONS } from "@/ui/icons";
-import { space } from "@/ui/theme";
+import { space, type Tint } from "@/ui/theme";
 
 const DAYS = 60;
 
 interface RowView {
   icon: IconName;
-  iconTone: "neutral" | "positive" | "warning";
+  iconTint: Tint;
   title: string;
   subtitle?: string;
   value: string;
@@ -22,42 +22,48 @@ interface RowView {
 /**
  * How one entry reads in the list. The sign on the amount is how it changed spendable money:
  * "+" in, "−" out. Income and expenses open their fix-it screens; the rest are records only.
+ * Colours: income green, each spending category its own tint, money taken back out of goals or
+ * the fund amber, money put in by hand teal, conversions blue.
  */
 function describe(item: ActivityItem): RowView {
   const amount = formatMoney(item.amount, item.currency);
   switch (item.kind) {
-    case "income":
+    case "income": {
+      const s = SOURCE_ICONS[item.sourceType];
       return {
-        icon: SOURCE_ICONS[item.sourceType],
-        iconTone: "positive",
+        icon: s.icon,
+        iconTint: s.tint,
         title: item.note || SOURCE_LABELS[item.sourceType],
         subtitle: item.note ? SOURCE_LABELS[item.sourceType] : undefined,
         value: `+${amount}`,
         valueTone: "positive",
         href: { pathname: "/income/[id]", params: { id: item.id } },
       };
-    case "expense":
+    }
+    case "expense": {
+      const c = categoryIcon(item.categoryName);
       return {
-        icon: categoryIcon(item.categoryName),
-        iconTone: "neutral",
+        icon: c.icon,
+        iconTint: c.tint,
         title: item.note || item.categoryName,
         subtitle: item.note ? item.categoryName : undefined,
         value: `−${amount}`,
         valueTone: "text",
         href: { pathname: "/expense/[id]", params: { id: item.id } },
       };
+    }
     case "goal_withdrawal":
-      return { icon: "arrow-undo-outline", iconTone: "warning", title: `From ${item.goalName}`, subtitle: item.reason, value: `+${amount}`, valueTone: "warning" };
+      return { icon: "arrow-undo-outline", iconTint: "amber", title: `From ${item.goalName}`, subtitle: item.reason, value: `+${amount}`, valueTone: "warning" };
     case "goal_add":
-      return { icon: "flag-outline", iconTone: "neutral", title: `Into ${item.goalName}`, subtitle: "Added by hand", value: `−${amount}`, valueTone: "muted" };
+      return { icon: "flag-outline", iconTint: "teal", title: `Into ${item.goalName}`, subtitle: "Added by hand", value: `−${amount}`, valueTone: "muted" };
     case "fund_withdrawal":
-      return { icon: "shield-outline", iconTone: "warning", title: "From emergency fund", subtitle: item.reason, value: `+${amount}`, valueTone: "warning" };
+      return { icon: "shield-outline", iconTint: "amber", title: "From emergency fund", subtitle: item.reason, value: `+${amount}`, valueTone: "warning" };
     case "fund_add":
-      return { icon: "shield-checkmark-outline", iconTone: "neutral", title: "Into emergency fund", subtitle: "Added by hand", value: `−${amount}`, valueTone: "muted" };
+      return { icon: "shield-checkmark-outline", iconTint: "teal", title: "Into emergency fund", subtitle: "Added by hand", value: `−${amount}`, valueTone: "muted" };
     case "conversion":
       return {
         icon: "swap-horizontal",
-        iconTone: "neutral",
+        iconTint: "blue",
         title: `${item.fromCurrency} to ${item.toCurrency}`,
         subtitle: `Got ${formatMoney(item.toAmount, item.toCurrency)} at ${money(item.zigPerUsd).toString()}`,
         value: `−${amount}`,
@@ -106,7 +112,7 @@ export default function Activity() {
                     {i > 0 && <Divider />}
                     <ListRow
                       icon={row.icon}
-                      iconTone={row.iconTone}
+                      iconTint={row.iconTint}
                       title={row.title}
                       subtitle={row.subtitle}
                       value={row.value}

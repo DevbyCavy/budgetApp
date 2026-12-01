@@ -9,9 +9,9 @@ import { useAllocationRules, useApiMutation, useCategories, useEmergencyFunds, u
 import { exportMyData } from "@/lib/exportData";
 import { useSession } from "@/lib/session";
 import type { AllocationRules } from "@/lib/types";
-import { Button, Card, Chips, Divider, ErrorText, Field, ListRow, Loading, Muted, Row, Screen, SectionHeader } from "@/ui/components";
+import { Button, Card, Chips, Divider, ErrorText, Field, ListRow, Loading, Muted, Row, Screen, SectionHeader, styles } from "@/ui/components";
 import { categoryIcon } from "@/ui/icons";
-import { colors, space, type } from "@/ui/theme";
+import { space, type } from "@/ui/theme";
 
 export default function Settings() {
   const { data: profile } = useProfile();
@@ -21,8 +21,8 @@ export default function Settings() {
   return (
     <Screen>
       <Card style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
-        <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }}>
-          <Text style={{ color: colors.onPrimary, fontSize: 20, fontWeight: "700" }}>{profile.name.trim().charAt(0).toUpperCase()}</Text>
+        <View style={styles.avatar}>
+          <Text style={styles.avatarText}>{profile.name.trim().charAt(0).toUpperCase()}</Text>
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={type.bodyStrong} numberOfLines={2}>
@@ -157,7 +157,8 @@ function CategoriesCard({ baseCurrency }: { baseCurrency: Currency }) {
         <Fragment key={c.id}>
           {i > 0 && <Divider />}
           <ListRow
-            icon={categoryIcon(c.name)}
+            icon={categoryIcon(c.name).icon}
+            iconTint={categoryIcon(c.name).tint}
             title={c.name}
             subtitle={c.currency}
             value={c.monthlyLimit ? `${formatMoney(c.monthlyLimit, c.currency)}/mo` : "No limit"}

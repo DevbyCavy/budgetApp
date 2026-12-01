@@ -17,7 +17,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
-import { colors, press, radius, space, type } from "./theme";
+import { colors, gradient, press, radius, space, tints, type, type Tint } from "./theme";
 
 /** Strong ease-out (the same curve as theme.press.easing), for press feedback. */
 const PRESS_EASING = Easing.bezier(0.23, 1, 0.32, 1);
@@ -180,18 +180,54 @@ export function LinkButton({ title, onPress, tone = "text" }: { title: string; o
 }
 
 /** A round icon button (e.g. "Convert" on the balance card), 44pt to tap. */
-export function IconButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+export function IconButton({
+  icon,
+  label,
+  onPress,
+  onDark,
+}: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  /** On the green gradient card: white icon on a translucent white circle. */
+  onDark?: boolean;
+}) {
   return (
-    <PressableScale onPress={onPress} accessibilityLabel={label} style={styles.iconButtonRound} hitSlop={4}>
-      <Ionicons name={icon} size={20} color={colors.text} />
+    <PressableScale
+      onPress={onPress}
+      accessibilityLabel={label}
+      style={[styles.iconButtonRound, onDark && { backgroundColor: gradient.chip }]}
+      hitSlop={4}
+    >
+      <Ionicons name={icon} size={20} color={onDark ? gradient.onGradient : colors.text} />
     </PressableScale>
   );
 }
 
-/** An icon in a soft circle: what kind of thing a row is (income, rent, a goal...). */
-export function IconCircle({ icon, tone = "neutral", size = 40 }: { icon: IconName; tone?: "neutral" | "positive" | "warning" | "danger"; size?: number }) {
-  const bg = tone === "positive" ? colors.positiveSoft : tone === "warning" ? colors.warningSoft : tone === "danger" ? colors.dangerSoft : colors.primarySoft;
-  const fg = tone === "positive" ? colors.positive : tone === "warning" ? colors.warning : tone === "danger" ? colors.danger : colors.text;
+/**
+ * An icon in a soft circle: what kind of thing a row is (income, rent, a goal...). `tint` picks a
+ * category colour from theme.tints; `tone` is the semantic shorthand used elsewhere.
+ */
+export function IconCircle({
+  icon,
+  tone = "neutral",
+  tint,
+  size = 40,
+}: {
+  icon: IconName;
+  tone?: "neutral" | "positive" | "warning" | "danger";
+  tint?: Tint;
+  size?: number;
+}) {
+  const byTone =
+    tone === "positive"
+      ? { bg: colors.positiveSoft, fg: colors.positive }
+      : tone === "warning"
+        ? { bg: colors.warningSoft, fg: colors.warning }
+        : tone === "danger"
+          ? { bg: colors.dangerSoft, fg: colors.danger }
+          : { bg: colors.primarySoft, fg: colors.primary };
+  const { bg, fg } = tint ? tints[tint] : byTone;
   return (
     <View style={[styles.iconCircle, { width: size, height: size, borderRadius: size / 2, backgroundColor: bg }]} accessibilityElementsHidden importantForAccessibility="no">
       <Ionicons name={icon} size={Math.round(size * 0.5)} color={fg} />
@@ -218,6 +254,7 @@ export function SectionHeader({ title, action }: { title: string; action?: React
 export function ListRow({
   icon,
   iconTone,
+  iconTint,
   title,
   subtitle,
   value,
@@ -227,6 +264,7 @@ export function ListRow({
 }: {
   icon?: IconName;
   iconTone?: "neutral" | "positive" | "warning" | "danger";
+  iconTint?: Tint;
   title: string;
   subtitle?: string;
   value?: string;
@@ -245,7 +283,7 @@ export function ListRow({
   ) : null;
   const content = (
     <>
-      {icon ? <IconCircle icon={icon} tone={iconTone} /> : null}
+      {icon ? <IconCircle icon={icon} tone={iconTone} tint={iconTint} /> : null}
       {/* Up to two lines each: a long note or goal name must stay readable. */}
       <View style={styles.listRowText}>
         <Text style={type.body} numberOfLines={2}>
@@ -569,6 +607,17 @@ export const styles = StyleSheet.create({
     justifyContent: "center",
   },
   iconCircle: { alignItems: "center", justifyContent: "center", flexShrink: 0 },
+  avatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: colors.primary,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  avatarText: { color: colors.onPrimary, fontSize: 20, fontWeight: "700" },
+  balanceCard: { borderRadius: radius.lg, padding: space.lg, paddingVertical: space.xl, gap: space.sm, overflow: "hidden" },
   listRow: { flexDirection: "row", alignItems: "center", gap: space.md, paddingVertical: space.md, minHeight: 56 },
   listRowPressed: { backgroundColor: colors.primarySoft, marginHorizontal: -space.sm, paddingHorizontal: space.sm, borderRadius: radius.md },
   listRowText: { flex: 1, minWidth: 0, gap: 2 },

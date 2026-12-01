@@ -1,6 +1,7 @@
 import { Fragment, useState } from "react";
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
+import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { amountSchema, type Currency } from "@budget/shared";
 import { api } from "@/lib/api";
@@ -23,7 +24,7 @@ import {
   styles,
 } from "@/ui/components";
 import { GoalRow } from "@/ui/GoalCard";
-import { colors, space, type } from "@/ui/theme";
+import { colors, gradient, space, type } from "@/ui/theme";
 
 const DASHBOARD_GOALS = 3;
 
@@ -35,7 +36,7 @@ function Headline({ text }: { text: string }) {
   const fontSize = text.length <= 10 ? 40 : text.length <= 13 ? 34 : text.length <= 16 ? 28 : 24;
   return (
     <Text
-      style={[type.display, { fontSize, lineHeight: Math.round(fontSize * 1.15) }]}
+      style={[type.display, { fontSize, lineHeight: Math.round(fontSize * 1.15), color: gradient.onGradient }]}
       numberOfLines={1}
       adjustsFontSizeToFit
       minimumFontScale={0.6}
@@ -94,32 +95,46 @@ export default function Home() {
   const base = profile?.baseCurrency ?? "USD";
   const mainWallet = d?.wallets.find((w) => w.currency === base);
   const otherWallets = d?.wallets.filter((w) => w.currency !== base && w.balance !== "0.00") ?? [];
-  const todayLabel = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const firstName = profile?.name.trim().split(/\s+/)[0] ?? "";
 
   return (
     <Screen refreshing={dashboard.isRefetching} onRefresh={() => dashboard.refetch()}>
-      <View style={{ paddingTop: insets.top, gap: space.xs }}>
-        <Text style={type.overline}>{todayLabel}</Text>
-        <Text style={type.title} accessibilityRole="header">
-          Hi {profile?.name.split(" ")[0]}
-        </Text>
+      <View style={{ paddingTop: insets.top, flexDirection: "row", alignItems: "center", gap: space.md }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={[type.body, { color: colors.muted }]}>{greeting},</Text>
+          <Text style={type.title} accessibilityRole="header" numberOfLines={1}>
+            {firstName}
+          </Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Settings and account"
+          onPress={() => router.navigate("/settings")}
+          hitSlop={6}
+          style={({ pressed }) => [styles.avatar, pressed && { opacity: 0.7 }]}
+        >
+          <Text style={styles.avatarText}>{firstName.charAt(0).toUpperCase()}</Text>
+        </Pressable>
       </View>
       <ErrorText error={dashboard.error} />
 
       {d && (
         <>
-          <Card style={{ gap: space.sm, paddingVertical: space.xl }}>
+          {/* The focal point: what you can spend, on the brand gradient. */}
+          <LinearGradient colors={[...gradient.balance]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.balanceCard}>
             <View style={styles.cardHeader}>
-              <Text style={styles.cardTitle}>Free to spend</Text>
-              <IconButton icon="swap-horizontal" label="Convert currency" onPress={() => router.push("/convert")} />
+              <Text style={[styles.cardTitle, { color: gradient.onGradientMuted }]}>Free to spend</Text>
+              <IconButton icon="swap-horizontal" label="Convert currency" onPress={() => router.push("/convert")} onDark />
             </View>
             {mainWallet && <Headline text={formatMoney(mainWallet.balance, base)} />}
             {otherWallets.map((w) => (
-              <Text key={w.id} style={[type.amount, { color: colors.muted }]}>
+              <Text key={w.id} style={[type.amount, { color: gradient.onGradientMuted }]}>
                 {`+ ${formatMoney(w.balance, w.currency)}`}
               </Text>
             ))}
-          </Card>
+          </LinearGradient>
 
           <View style={{ flexDirection: "row", gap: space.md }}>
             <View style={{ flex: 1 }}>
